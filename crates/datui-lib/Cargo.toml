@@ -101,7 +101,7 @@ brotli = { version = "8.0", default-features = false, features = ["std"] }
 # SQLite databases, read only. `bundled` compiles SQLite into the binary, so no
 # platform needs a system library; `hooks` lets a stopped open interrupt a statement.
 # Default features off, which leaves extension loading out.
-rusqlite = { version = "0.42", optional = true, default-features = false, features = ["bundled", "hooks"] }
+rusqlite = { version = "0.43", optional = true, default-features = false, features = ["bundled", "hooks"] }
 # NumPy archives (.npz) are zip files. Already in the tree through calamine, with
 # the same features.
 zip = { version = "9.0", default-features = false, features = ["deflate"] }

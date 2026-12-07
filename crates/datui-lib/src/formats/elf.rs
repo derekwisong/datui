@@ -100,7 +100,7 @@ fn flags_text(flags: u64) -> String {
 
 fn sh_flags(flags: SectionFlags) -> u64 {
     match flags {
-        SectionFlags::Elf { sh_flags } => sh_flags,
+        SectionFlags::Elf { sh_flags, .. } => sh_flags.0,
         _ => 0,
     }
 }
@@ -214,7 +214,7 @@ pub fn read(data: &[u8]) -> std::result::Result<Elf, String> {
     let pseudo = |name: &str| Some(Arc::<str>::from(name));
     for symbol in &symbols {
         let st_info = match symbol.flags() {
-            SymbolFlags::Elf { st_info, .. } => st_info,
+            SymbolFlags::Elf { st_info, .. } => st_info.0,
             _ => 0,
         };
         let (in_section, in_region) = match symbol.section() {

@@ -59,7 +59,7 @@ zstd = "0.14"
 # memmap-fonts maps system fonts rather than reading each whole file, which text the
 # bundled font lacks would otherwise do for every font on the system.
 resvg = { version = "0.50.0", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
-calamine = { version = "0.38", features = ["chrono"] }
+calamine = { version = "0.39", features = ["chrono"] }
 orc-rust = "0.9"
 arrow = "59"
 tempfile = "3.14"
@@ -101,13 +101,12 @@ brotli = { version = "8.0", default-features = false, features = ["std"] }
 # SQLite databases, read only. `bundled` compiles SQLite into the binary, so no
 # platform needs a system library; `hooks` lets a stopped open interrupt a statement.
 # Default features off, which leaves extension loading out.
-rusqlite = { version = "0.42", optional = true, default-features = false, features = ["bundled", "hooks"] }
+rusqlite = { version = "0.43", optional = true, default-features = false, features = ["bundled", "hooks"] }
 # NumPy archives (.npz) are zip files. Already in the tree through calamine, with
 # the same features.
 zip = { version = "9.0", default-features = false, features = ["deflate"] }
-# ELF symbol and section tables, and Rust symbol names demangled. Both already in
-# the tree through backtrace, at these versions and with ELF reading on.
-object = { version = "0.37.3", default-features = false, features = ["read_core", "elf", "unaligned"] }
+# ELF symbol and section tables, and Rust symbol names demangled.
+object = { version = "0.40.0", default-features = false, features = ["read_core", "elf", "unaligned"] }
 rustc-demangle = "0.1.24"
 # The log facade, for the log file. Already in the tree through Polars and ureq.
 log = "0.4"
@@ -116,9 +115,8 @@ polars-error = "0.55"
 # The bytes a scan reads in place (`ScanSources::Buffers`): a NUL-padded file up to
 # its text. Already in the tree through Polars.
 polars-buffer = "0.55"
-# The memory available now, which a sample's size is checked against. Already in the
-# tree through Polars, with the same features.
-sysinfo = { version = "0.39", default-features = false, features = ["system"] }
+# The memory available now, which a sample's size is checked against.
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 toml_edit = { version = "0.25.15", default-features = false, features = ["parse", "display"] }
 
 # Pointing fd 2 at the log while the TUI owns the terminal. Already in the tree.

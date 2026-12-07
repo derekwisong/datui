@@ -149,9 +149,9 @@ pub type MemoryProbe = Arc<dyn Fn() -> Option<u64> + Send + Sync>;
 
 /// The memory available now, as the system (or the cgroup it runs in) says.
 pub fn available_memory() -> Option<u64> {
-    static SYSTEM: std::sync::LazyLock<Mutex<sysinfo::System>> =
-        std::sync::LazyLock::new(|| Mutex::new(sysinfo::System::new()));
-    let mut system = SYSTEM.lock().unwrap_or_else(|e| e.into_inner());
+    static SYSTEM: std::sync::LazyLock<Option<Mutex<sysinfo::System>>> =
+        std::sync::LazyLock::new(|| sysinfo::System::new().ok().map(Mutex::new));
+    let mut system = SYSTEM.as_ref()?.lock().unwrap_or_else(|e| e.into_inner());
     system.refresh_memory_specifics(sysinfo::MemoryRefreshKind::nothing().with_ram());
     let available = match system.cgroup_limits() {
         Some(limits) => limits.free_memory,

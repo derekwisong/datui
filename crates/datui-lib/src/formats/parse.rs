@@ -13,6 +13,7 @@ pub(crate) struct MatchRules {
     pub(crate) magic: Vec<u8>,
     pub(crate) magic_offset: u64,
     pub(crate) expect: Vec<(String, Expected)>,
+    pub(crate) confirm_records: bool,
 }
 
 /// Line and column (one-based) of byte `offset` in `text`.
@@ -67,6 +68,8 @@ const FIELD_KEYS: &[&str] = &[
     "lookup",
     "description",
     "unit",
+    "when",
+    "allowed_bits",
 ];
 
 /// The parts a field can refer to by name: `header.NAME`, `footer.NAME`.
@@ -343,7 +346,22 @@ impl Reader<'_> {
         let mut glob_set = None;
         let mut expect = Vec::new();
         let table = self.table(v, "match")?;
-        let keys = self.entries(table, "match", &["glob", "magic", "magic_offset", "where"])?;
+        let keys = self.entries(
+            table,
+            "match",
+            &["glob", "magic", "magic_offset", "where", "confirm"],
+        )?;
+        let confirm_records = if let Some(confirm) = keys.get("confirm") {
+            if header.is_none() || self.string(confirm, "confirm")? != "validated_records" {
+                return Err(self.error(
+                    &confirm.span(),
+                    "confirm: expected validated_records for a binary format spec",
+                ));
+            }
+            true
+        } else {
+            false
+        };
         if let Some(g) = keys.get("glob") {
             globs = match g.get_ref() {
                 DeValue::String(s) => vec![s.to_string()],
@@ -433,6 +451,7 @@ impl Reader<'_> {
             magic,
             magic_offset,
             expect,
+            confirm_records,
         })
     }
 
@@ -1166,6 +1185,66 @@ impl Reader<'_> {
             .get("unit")
             .map(|v| self.prose(v, "unit"))
             .transpose()?;
+        let mask = |value: &Value<'_>, width: u8, what: &str| -> Result<u64, SpecError> {
+            let n = self.integer(value, what)?;
+            u64::try_from(n)
+                .ok()
+                .filter(|mask| width == 8 || *mask < 1u64 << (width * 8))
+                .ok_or_else(|| {
+                    self.error(&value.span(), format!("{what}: mask exceeds field width"))
+                })
+        };
+        let condition = keys
+            .get("when")
+            .map(|v| {
+                if part != Part::Records || layout != Layout::Rows {
+                    return Err(self.error(&v.span(), "when: requires a record field"));
+                }
+                let table = self.table(v, "when")?;
+                let k = self.entries(table, "when", &["field", "mask"])?;
+                let (Some(field), Some(bits)) = (k.get("field"), k.get("mask")) else {
+                    return Err(self.error(&v.span(), "when: requires field and mask"));
+                };
+                let name = self.string(field, "field")?;
+                let width = earlier
+                    .iter()
+                    .find_map(|previous| match previous.ty {
+                        Type::Unsigned(width)
+                            if previous.name.as_deref() == Some(name.as_str())
+                                && previous.count.is_none()
+                                && previous.condition.is_none() =>
+                        {
+                            Some(width)
+                        }
+                        _ => None,
+                    })
+                    .ok_or_else(|| {
+                        self.error(
+                            &field.span(),
+                            "when: requires an earlier unconditional unsigned scalar field",
+                        )
+                    })?;
+                let bits = mask(bits, width, "when.mask")?;
+                if bits == 0 {
+                    return Err(self.error(&v.span(), "when: mask must be nonzero"));
+                }
+                Ok((name, bits))
+            })
+            .transpose()?;
+        let allowed_bits = keys
+            .get("allowed_bits")
+            .map(|v| match ty {
+                Type::Unsigned(width)
+                    if part == Part::Records && layout == Layout::Rows && count.is_none() =>
+                {
+                    mask(v, width, "allowed_bits")
+                }
+                _ => Err(self.error(
+                    &v.span(),
+                    "allowed_bits: requires an unsigned scalar record field",
+                )),
+            })
+            .transpose()?;
         Ok(Field {
             name,
             ty,
@@ -1178,6 +1257,8 @@ impl Reader<'_> {
             file,
             at: column_at,
             encoding,
+            condition,
+            allowed_bits,
             delta,
             bits,
             group,
@@ -1367,6 +1448,175 @@ impl Reader<'_> {
         Ok(out)
     }
 
+    pub(crate) fn definition_tables(
+        &self,
+        value: &Value<'_>,
+    ) -> Result<definitions::Tables, SpecError> {
+        let table = self.table(value, "tables")?;
+        let keys = self.entries(
+            table,
+            "tables",
+            &[
+                "timeline",
+                "by_definition",
+                "columns",
+                "metadata",
+                "inspector_fields",
+                "presence",
+            ],
+        )?;
+        let list = |key: &str| -> Result<Vec<String>, SpecError> {
+            match keys.get(key).map(|v| v.get_ref()) {
+                Some(DeValue::Array(items)) => items.iter().map(|v| self.string(v, key)).collect(),
+                Some(_) => {
+                    Err(self.error(&keys[key].span(), format!("tables.{key}: expected a list")))
+                }
+                None => Ok(Vec::new()),
+            }
+        };
+        let timeline = keys
+            .get("timeline")
+            .map(|v| self.string(v, "timeline"))
+            .transpose()?
+            .ok_or_else(|| self.error(&value.span(), "tables: missing timeline name"))?;
+        let mut presence = BTreeMap::new();
+        if let Some(fields) = keys.get("presence") {
+            for (name, field) in self.table(fields, "presence")? {
+                let name: &str = name.get_ref();
+                presence.insert(name.to_owned(), self.string(field, "presence")?);
+            }
+        }
+        Ok(definitions::Tables {
+            timeline,
+            by_definition: keys
+                .get("by_definition")
+                .map(|v| self.boolean(v, "by_definition"))
+                .transpose()?
+                .unwrap_or(false),
+            columns: list("columns")?,
+            metadata: list("metadata")?,
+            inspector_fields: list("inspector_fields")?,
+            presence,
+        })
+    }
+
+    fn definition_lookup(
+        &self,
+        value: &Value<'_>,
+        common: &[Field],
+        variants: &[Variant],
+    ) -> Result<definitions::Lookup, SpecError> {
+        use definitions::{Definitions, Length, Lookup};
+        let table = self.table(value, "lookup")?;
+        let keys = self.entries(
+            table,
+            "lookup",
+            &[
+                "definition_set",
+                "key",
+                "length",
+                "payload",
+                "output_key",
+                "output_name",
+            ],
+        )?;
+        let required = |key: &str| {
+            keys.get(key)
+                .copied()
+                .ok_or_else(|| self.error(&value.span(), format!("lookup: missing `{key}`")))
+        };
+        let text = |key| self.string(required(key)?, key);
+        let set = text("definition_set")?;
+        let payload = text("payload")?;
+        let output_key = text("output_key")?;
+        let output_name = text("output_name")?;
+        let per_variant = |key| -> Result<BTreeMap<String, String>, SpecError> {
+            let table = self.table(required(key)?, key)?;
+            let mut entries = BTreeMap::new();
+            for (name, value) in table {
+                let name: &str = name.get_ref();
+                if !variants.iter().any(|v| v.name == name) {
+                    return Err(
+                        self.error(&value.span(), format!("lookup: unknown variant {name}"))
+                    );
+                }
+                entries.insert(name.to_owned(), self.string(value, key)?);
+            }
+            if entries.len() != variants.len() || variants.is_empty() {
+                return Err(self.error(
+                    &value.span(),
+                    format!("lookup: {key} requires an entry for every variant"),
+                ));
+            }
+            Ok(entries)
+        };
+        let by_key = per_variant("key")?;
+        let by_length = per_variant("length")?;
+        let mut lengths = BTreeMap::new();
+        for variant in variants {
+            let key = &by_key[&variant.name];
+            let field = |name: &str| {
+                common
+                    .iter()
+                    .chain(&variant.fields)
+                    .find(|f| f.name.as_deref() == Some(name))
+            };
+            if !field(key).is_some_and(|f| {
+                matches!(f.ty, Type::Unsigned(_)) && f.count.is_none() && f.condition.is_none()
+            }) || !field(&payload)
+                .is_some_and(|f| f.ty == Type::Bytes && f.count.is_none() && f.condition.is_none())
+            {
+                return Err(self.error(
+                    &value.span(),
+                    format!(
+                        "lookup: variant {} needs an unsigned scalar key and a bytes payload",
+                        variant.name
+                    ),
+                ));
+            }
+            let length = match by_length[&variant.name].as_str() {
+                "base_exact" => Length::BaseExact,
+                "zero_pad_trailing_allow_extra" => Length::ZeroPadTrailingAllowExtra,
+                _ => return Err(self.error(&value.span(), "lookup: unknown payload length policy")),
+            };
+            lengths.insert(variant.name.clone(), length);
+        }
+        let names = common
+            .iter()
+            .chain(variants.iter().flat_map(|v| &v.fields))
+            .flat_map(output_names)
+            .collect::<std::collections::HashSet<_>>();
+        if output_key == output_name
+            || [&output_key, &output_name].into_iter().any(|name| {
+                name.trim().is_empty()
+                    || names.contains(name)
+                    || matches!(name.as_str(), "type" | "checksum_ok")
+            })
+        {
+            return Err(self.error(
+                &value.span(),
+                "lookup: output names must be distinct from existing columns",
+            ));
+        }
+        let parent = self.path.and_then(Path::parent).ok_or_else(|| {
+            self.error(
+                &value.span(),
+                "lookup: the spec needs a path to resolve its definitions manifest",
+            )
+        })?;
+        let definitions = Definitions::load(&parent.join("definitions.toml"), &set, &[], None)
+            .map_err(|error| self.error(&value.span(), error))?;
+        Ok(Lookup {
+            set,
+            keys: by_key,
+            lengths,
+            payload,
+            output_key,
+            output_name,
+            definitions: std::sync::Arc::new(definitions),
+        })
+    }
+
     pub(crate) fn records(
         &self,
         value: &Value<'_>,
@@ -1391,6 +1641,9 @@ impl Reader<'_> {
                 "checksum",
                 "ring",
                 "common",
+                "tail",
+                "lookup",
+                "recovery",
             ],
         )?;
         let framing = match keys.get("framing") {
@@ -1493,6 +1746,21 @@ impl Reader<'_> {
             }
             type_field = Some(name);
         }
+        let tail = keys
+            .get("tail")
+            .map(|v| {
+                let table = self.table(v, "tail")?;
+                self.entries(table, "tail", &["fields"])?
+                    .get("fields")
+                    .copied()
+                    .ok_or_else(|| self.error(&v.span(), "tail: missing `fields`"))
+            })
+            .transpose()?;
+        if let Some(tail) = tail
+            && framing != Framing::Variant
+        {
+            return Err(self.error(&tail.span(), "tail: requires variant framing"));
+        }
         let mut variants = Vec::new();
         if let Some(v) = variants_value {
             let Some(type_name) = &type_field else {
@@ -1522,6 +1790,7 @@ impl Reader<'_> {
                         "size",
                         "size_adjust",
                         "description",
+                        "after_tail",
                     ],
                 )?;
                 let Some(n) = k.get("name") else {
@@ -1553,12 +1822,17 @@ impl Reader<'_> {
                         .collect::<Result<Vec<_>, _>>()?,
                     _ => vec![self.expected(w, &target, "when")?],
                 };
-                let vfields = match k.get("fields") {
+                let mut vfields = match k.get("fields") {
                     Some(f) => self.fields(f, Part::Records, layout, scopes, &fields)?,
                     None => Vec::new(),
                 };
                 let mut every = fields.clone();
                 every.extend(vfields.iter().cloned());
+                for extra in [tail, k.get("after_tail").copied()].into_iter().flatten() {
+                    let additional = self.fields(extra, Part::Records, layout, scopes, &every)?;
+                    every.extend(additional.iter().cloned());
+                    vfields.extend(additional);
+                }
                 let size = k
                     .get("size")
                     .map(|s| {
@@ -1707,11 +1981,19 @@ impl Reader<'_> {
                 "length_suffix: repeats a length read from the record; give size = \"len\"",
             ));
         }
+        let definition_lookup = keys
+            .get("lookup")
+            .map(|v| self.definition_lookup(v, &fields, &variants))
+            .transpose()?;
         let checksum = keys
             .get("checksum")
             .map(|v| {
                 let table = self.table(v, "checksum")?;
-                let inner = self.entries(table, "checksum", &["algo", "field", "from", "to"])?;
+                let inner = self.entries(
+                    table,
+                    "checksum",
+                    &["algo", "field", "from", "to", "append"],
+                )?;
                 let algo = self.algo(inner.get("algo").copied(), v)?;
                 let named = |key: &str| -> Result<Option<String>, SpecError> {
                     let Some(x) = inner.get(key) else {
@@ -1742,11 +2024,34 @@ impl Reader<'_> {
                 if !matches!(holder.ty, Type::Unsigned(_) | Type::Signed(_)) {
                     return Err(self.error(&v.span(), "checksum: its field is an integer"));
                 }
+                let append_value = inner
+                    .get("append")
+                    .map(|value| {
+                        if definition_lookup.is_none() {
+                            return Err(self
+                                .error(&value.span(), "checksum.append: requires records.lookup"));
+                        }
+                        let table = self.table(value, "checksum.append")?;
+                        let keys = self.entries(table, "checksum.append", &["lookup", "type"])?;
+                        let (Some(lookup), Some(ty)) = (keys.get("lookup"), keys.get("type"))
+                        else {
+                            return Err(self.error(
+                                &value.span(),
+                                "checksum.append: requires lookup and type",
+                            ));
+                        };
+                        if self.string(ty, "type")? != "u1" {
+                            return Err(self.error(&ty.span(), "checksum.append: expected type u1"));
+                        }
+                        self.string(lookup, "lookup")
+                    })
+                    .transpose()?;
                 Ok(Checksum {
                     algo,
                     field,
                     from: named("from")?,
                     to: named("to")?,
+                    append_value,
                 })
             })
             .transpose()?;
@@ -1758,6 +2063,45 @@ impl Reader<'_> {
         {
             return Err(self.error(&value.span(), "checksum: its result is a column named `checksum_ok`, so no field may be named that"));
         }
+        let recover = if let Some(v) = keys.get("recovery") {
+            let table = self.table(v, "recovery")?;
+            let keys = self.entries(table, "recovery", &["require"])?;
+            let required = keys
+                .get("require")
+                .and_then(|value| match value.get_ref() {
+                    DeValue::Array(items) => Some(items),
+                    _ => None,
+                })
+                .ok_or_else(|| self.error(&v.span(), "recovery: expected a require list"))?;
+            let required = required
+                .iter()
+                .map(|v| self.string(v, "require"))
+                .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
+            let expected: std::collections::BTreeSet<String> = if definition_lookup.is_some() {
+                ["checksum", "payload_layout"]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect()
+            } else {
+                ["checksum"].into_iter().map(str::to_owned).collect()
+            };
+            if required != expected || checksum.is_none() {
+                return Err(self.error(&v.span(), "recovery: requires a checksum and a payload layout check when a lookup is defined"));
+            }
+            if framing != Framing::Variant
+                || size.is_some()
+                || align != 1
+                || fields
+                    .iter()
+                    .chain(variants.iter().flat_map(|v| &v.fields))
+                    .any(|f| f.delta != Delta::None)
+            {
+                return Err(self.error(&v.span(), "recovery: requires unaligned variant records without a common size or running sums"));
+            }
+            true
+        } else {
+            false
+        };
         Ok(Records {
             framing,
             fields,
@@ -1769,6 +2113,8 @@ impl Reader<'_> {
             type_field,
             variants,
             checksum,
+            definition_lookup,
+            recover,
             ring,
         })
     }

@@ -9,12 +9,14 @@
 //! decodes over a row index ([`crate::formats::row_index`]), as [`crate::formats::fixed_records`] does;
 //! deeper windows go through [`FramedRecords::window`].
 
+use crate::formats::definitions::{Definitions, Entry, Length};
+pub(super) mod definition_view;
 use crate::formats::fixed_records::{Bytes, ColumnLayout, Physical};
 use crate::formats::{
     self, Amount, Codec, Compression, Delta, Encoding, Field, Framing, HeaderValues, Spec, Type,
 };
 use polars::prelude::*;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
@@ -54,6 +56,8 @@ struct FieldPlan {
     name: String,
     slot: usize,
     kind: Kind,
+    condition: Option<(usize, u64)>,
+    allowed_bits: Option<u64>,
     /// Values per cell: `None` for one; a size for an Array (given) or a List.
     count: Option<SizeRef>,
     /// The columns its values go to: one, or one per value when flattened.
@@ -356,7 +360,7 @@ struct Chunk {
 struct Checkpoint {
     row: u64,
     chunk: u32,
-    pos: u32,
+    pos: usize,
     /// Records of the chunk before `pos`, for a chunk that counts its records.
     taken: u32,
     acc: Box<[i128]>,
@@ -388,6 +392,16 @@ struct RowTable {
     tags: Vec<u8>,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct PayloadRow {
+    timeline: IdxSize,
+    start: usize,
+    len: usize,
+    length: Length,
+}
+
+type PayloadIndex = BTreeMap<u64, Vec<PayloadRow>>;
+
 /// A file's walk, kept for its next open with the same spec (variants, `H`), so it is
 /// walked once. Kept by [`crate::formats::indexed::keep`], bounded by file sizes.
 struct KeptWalk {
@@ -395,6 +409,7 @@ struct KeptWalk {
     data: Range<usize>,
     index: Arc<Index>,
     table: Option<Arc<RowTable>>,
+    payload_rows: Arc<PayloadIndex>,
     rows: usize,
     notes: Vec<String>,
 }
@@ -405,7 +420,10 @@ enum Source {
     /// The variant has no such field.
     Null,
     /// At a fixed place from the record's start, so read without a walk.
-    At { offset: usize, field: FieldPlan },
+    At {
+        offset: usize,
+        field: Box<FieldPlan>,
+    },
     /// The variant's name.
     Label,
     /// Behind a field whose size the record says: the record is walked.
@@ -418,6 +436,8 @@ enum Source {
 #[derive(Debug)]
 struct Plan {
     framing: Framing,
+    confirm_records: bool,
+    recover: bool,
     common: Vec<FieldPlan>,
     /// The slot of the type field and whether it is text.
     type_slot: Option<(usize, bool)>,
@@ -430,6 +450,9 @@ struct Plan {
     align: usize,
     sync: Vec<u8>,
     checksum: Option<ChecksumPlan>,
+    lookup: Option<LookupPlan>,
+    presence: Vec<Presence>,
+    index_payloads: bool,
     /// Payload header fields, and the slot counting its records.
     chunk_header: Vec<FieldPlan>,
     chunk_count: Option<usize>,
@@ -444,12 +467,41 @@ struct Plan {
     sources: Vec<Vec<Source>>,
 }
 
+#[derive(Debug)]
+struct Presence {
+    out: usize,
+    common: Option<usize>,
+    variants: Vec<Option<usize>>,
+}
+
+#[derive(Debug)]
+struct LookupPlan {
+    definitions: Arc<Definitions>,
+    variants: Vec<LookupVariant>,
+    key_out: usize,
+    name_out: usize,
+}
+
+#[derive(Debug)]
+struct LookupVariant {
+    key: usize,
+    payload: usize,
+    length: Length,
+}
+
 #[derive(Debug, Clone)]
-struct ChecksumPlan {
-    algo: formats::ChecksumAlgo,
+struct ChecksumFields {
     field: usize,
     from: Option<usize>,
     to: usize,
+}
+
+#[derive(Debug, Clone)]
+struct ChecksumPlan {
+    algo: formats::ChecksumAlgo,
+    append_value: Option<String>,
+    common: Option<ChecksumFields>,
+    variants: Vec<Option<ChecksumFields>>,
     out: usize,
 }
 
@@ -485,6 +537,10 @@ enum Stop {
     Truncated,
     /// Anything else: said as it is.
     Said(String),
+    Unsupported {
+        field: String,
+        offset: usize,
+    },
 }
 
 /// Records read through a spec, by walking them.
@@ -495,6 +551,7 @@ pub struct FramedRecords {
     index: Arc<Index>,
     /// Built by the walk at open, when the records are one run of the map.
     table: Option<Arc<RowTable>>,
+    payload_rows: Arc<PayloadIndex>,
     rows: usize,
     schema: SchemaRef,
     cache: Mutex<VecDeque<(usize, Arc<Vec<u8>>)>>,
@@ -518,6 +575,8 @@ pub fn needed(spec: &Spec) -> bool {
             || field.delta != Delta::None
             || !field.bits.is_empty()
             || field.string_at.is_some()
+            || field.condition.is_some()
+            || field.allowed_bits.is_some()
     }
     let r = &spec.records;
     r.framing != Framing::Fixed
@@ -636,6 +695,17 @@ impl Compiler<'_> {
             kind: Kind::Pad {
                 size: SizeRef::Given(0),
             },
+            condition: field
+                .condition
+                .as_ref()
+                .map(|(name, mask)| {
+                    scope
+                        .slot(name)
+                        .map(|slot| (slot, *mask))
+                        .ok_or_else(|| format!("when: no earlier field named `{name}`"))
+                })
+                .transpose()?,
+            allowed_bits: field.allowed_bits,
             count,
             outs: Vec::new(),
             bits: Vec::new(),
@@ -1004,6 +1074,9 @@ struct Walker<'a> {
     skipped: u64,
     /// The variant of the record read last, if it had one.
     variant: Option<usize>,
+    checksum_ok: Option<bool>,
+    layout_ok: Option<bool>,
+    recovered: Option<(usize, Stop)>,
 }
 
 impl<'a> Walker<'a> {
@@ -1020,6 +1093,9 @@ impl<'a> Walker<'a> {
             size_slot: None,
             skipped: 0,
             variant: None,
+            checksum_ok: None,
+            layout_ok: None,
+            recovered: None,
         }
     }
 
@@ -1062,6 +1138,14 @@ impl<'a> Walker<'a> {
         mut out: Option<&mut Out<'_>>,
     ) -> Result<(), Stop> {
         for f in fields {
+            if let Some((slot, mask)) = f.condition
+                && self.frame.ints[slot].is_some_and(|bits| bits & i128::from(mask) == 0)
+            {
+                if let Some(out) = out.as_deref_mut() {
+                    null_outs(f, out);
+                }
+                continue;
+            }
             let res = if self.short {
                 Err(Stop::Truncated)
             } else {
@@ -1093,7 +1177,7 @@ impl<'a> Walker<'a> {
                             formats::MAX_SIZE
                         ))
                     })?;
-                let rec_end = start + total;
+                let rec_end = start.checked_add(total).ok_or(Stop::Truncated)?;
                 if rec_end > self.end {
                     return Err(Stop::Truncated);
                 }
@@ -1132,9 +1216,18 @@ impl<'a> Walker<'a> {
             }
             Kind::Fixed { width, int } => {
                 let cells = count.unwrap_or(1);
+                let range_start = *pos;
                 let range = self.take(pos, width.checked_mul(cells).ok_or(Stop::Truncated)?)?;
                 let bytes = &data[range];
                 let raw = int.and_then(|r| (cells > 0).then(|| int_of(&bytes[..*width], r)));
+                if let Some((value, mask)) = raw.zip(f.allowed_bits)
+                    && value & !i128::from(mask) != 0
+                {
+                    return Err(Stop::Unsupported {
+                        field: f.name.clone(),
+                        offset: range_start,
+                    });
+                }
                 if count.is_none() {
                     self.frame.ints[f.slot] = raw;
                 }
@@ -1358,6 +1451,9 @@ impl<'a> Walker<'a> {
         out: Option<&mut Out<'_>>,
         time: Option<i64>,
     ) -> Result<Got, Stop> {
+        if self.plan.recover {
+            return self.recover_record(data, pos, chunk_end, out, time);
+        }
         let Some(only) = self.plan.only else {
             return Ok(match self.record_inner(data, pos, chunk_end, out, time)? {
                 None => Got::None,
@@ -1384,6 +1480,66 @@ impl<'a> Walker<'a> {
 
     /// Read one record: `None` when there is none left (for sync framing, no marker),
     /// else the index of its variant, if it has one.
+    /// Walk without touching the output sinks until a boundary is established.
+    fn recover_record(
+        &mut self,
+        data: &[u8],
+        pos: &mut usize,
+        chunk_end: usize,
+        out: Option<&mut Out<'_>>,
+        time: Option<i64>,
+    ) -> Result<Got, Stop> {
+        const SEARCH_BYTES: usize = 64 * 1024;
+        const CANDIDATE_BYTES: usize = 4 * 1024;
+
+        self.recovered = None;
+        let before = *pos;
+        let initial = self.record_inner(data, pos, chunk_end, None, time);
+        let read = match initial {
+            Ok(read) => read,
+            Err(stop) => {
+                let search_end = chunk_end.min(before.saturating_add(SEARCH_BYTES));
+                let mut stop = Some(stop);
+                let mut found = None;
+                for start in before.saturating_add(1)..search_end {
+                    let mut next = start;
+                    let end = chunk_end.min(start.saturating_add(CANDIDATE_BYTES));
+                    if let Ok(Some(Some(variant))) =
+                        self.record_inner(data, &mut next, end, None, time)
+                        && next > start
+                        && self.validated()
+                    {
+                        self.recovered = stop.take().map(|stop| (before, stop));
+                        *pos = next;
+                        found = Some(Some(variant));
+                        break;
+                    }
+                }
+                match found {
+                    Some(variant) => Some(variant),
+                    None => return Err(stop.expect("no candidate consumed the error")),
+                }
+            }
+        };
+        let Some(chosen) = read else {
+            return Ok(Got::None);
+        };
+        if self.plan.only.is_some_and(|only| Some(only) != chosen) {
+            return Ok(Got::Skipped);
+        }
+        if out.is_some() {
+            let mut start = self.record_start;
+            self.record_inner(data, &mut start, chunk_end, out, time)?;
+        }
+        Ok(Got::Row)
+    }
+
+    fn validated(&self) -> bool {
+        !self.short
+            && self.checksum_ok == Some(true)
+            && (self.plan.lookup.is_none() || self.layout_ok == Some(true))
+    }
+
     fn record_inner(
         &mut self,
         data: &[u8],
@@ -1507,6 +1663,52 @@ impl<'a> Walker<'a> {
             }
             *pos += width;
         }
+        let lookup = plan.lookup.as_ref().zip(chosen).map(|(lookup, variant)| {
+            let variant = &lookup.variants[variant];
+            let id = self.frame.ints[variant.key].and_then(|value| u64::try_from(value).ok());
+            let definition = id.and_then(|id| match lookup.definitions.0.get(&id)? {
+                Entry::Known(definition) => Some(definition),
+                Entry::Ambiguous(_) => None,
+            });
+            let length = self.frame.starts[variant.payload]
+                .zip(self.frame.ends[variant.payload])
+                .map(|(start, end)| end - start);
+            self.layout_ok =
+                definition
+                    .zip(length)
+                    .map(|(definition, length)| match variant.length {
+                        Length::BaseExact => length == definition.base_length,
+                        Length::ZeroPadTrailingAllowExtra => true,
+                    });
+            (lookup, id, definition)
+        });
+        if lookup.is_none() {
+            self.layout_ok = None;
+        }
+        self.checksum_ok = plan
+            .checksum
+            .as_ref()
+            .filter(|_| {
+                plan.confirm_records || plan.recover || plan.lookup.is_some() || out.is_some()
+            })
+            .and_then(|check| {
+                let fields = chosen.map_or(check.common.as_ref(), |i| check.variants[i].as_ref());
+                fields.and_then(|fields| {
+                    let from = fields.from.map_or(Some(start), |s| self.frame.starts[s])?;
+                    let to = self.frame.starts[fields.to]?;
+                    let stored = self.frame.ints[fields.field]?;
+                    let bytes = data.get(from..to)?;
+                    let crc = match &check.append_value {
+                        Some(name) => {
+                            let (_, _, definition) = lookup?;
+                            let value = u8::try_from(*definition?.values.get(name)?).ok()?;
+                            check.algo.compute_parts(bytes, &[value])
+                        }
+                        None => check.algo.compute(bytes),
+                    };
+                    Some(i128::from(crc) == stored)
+                })
+            });
         if let Some(out) = out {
             if let (Some(col), Some(label)) = (plan.type_out, label)
                 && let Sink::Label(v) = &mut out.sinks[col]
@@ -1514,19 +1716,28 @@ impl<'a> Walker<'a> {
                 v.push(Some(label));
                 out.filled[col] = true;
             }
-            if let Some(check) = &plan.checksum {
-                let from = check.from.map_or(Some(start), |s| self.frame.starts[s]);
-                let to = self.frame.starts[check.to];
-                let stored = self.frame.ints[check.field];
-                let ok = match (from, to, stored) {
-                    (Some(a), Some(b), Some(v)) if a <= b => {
-                        Some(i128::from(check.algo.compute(&data[a..b])) == v)
-                    }
-                    _ => None,
-                };
-                if let Sink::Flag(v) = &mut out.sinks[check.out] {
-                    v.push(ok);
-                    out.filled[check.out] = true;
+            if let Some(check) = &plan.checksum
+                && let Sink::Flag(v) = &mut out.sinks[check.out]
+            {
+                v.push(self.checksum_ok);
+                out.filled[check.out] = true;
+            }
+            if let Some((lookup, id, definition)) = lookup {
+                if let Sink::Bits { values, .. } = &mut out.sinks[lookup.key_out] {
+                    values.push(id);
+                    out.filled[lookup.key_out] = true;
+                }
+                if let Sink::Text(values) = &mut out.sinks[lookup.name_out] {
+                    values.push(definition.map(|definition| definition.name.clone()));
+                    out.filled[lookup.name_out] = true;
+                }
+            }
+            for presence in &plan.presence {
+                let slot = chosen.map_or(presence.common, |i| presence.variants[i]);
+                let consumed = slot.is_some_and(|slot| self.frame.ends[slot].is_some());
+                if let Sink::Flag(values) = &mut out.sinks[presence.out] {
+                    values.push(Some(consumed));
+                    out.filled[presence.out] = true;
                 }
             }
             if let Some(col) = plan.time_out
@@ -1646,17 +1857,37 @@ struct Found {
     skipped: u64,
 }
 
-impl FramedRecords {
-    /// Read `spec`'s records from `bytes[data]`, with `header` read already.
-    pub fn open(
-        spec: &Spec,
-        bytes: Arc<Bytes>,
-        header: &HeaderValues,
-        data: Range<usize>,
-        named: &str,
-        path: Option<&std::path::Path>,
-    ) -> Result<(Self, Vec<String>), String> {
-        let file = bytes.as_slice();
+#[derive(Default)]
+struct Occurrences {
+    count: u64,
+    first: Option<(usize, String)>,
+}
+
+impl Occurrences {
+    fn add(&mut self, offset: usize, detail: impl FnOnce() -> String) {
+        self.count += 1;
+        if self.first.is_none() {
+            self.first = Some((offset, detail()));
+        }
+    }
+
+    fn note(self, notes: &mut Vec<String>, what: &str) {
+        if let Some((offset, detail)) = self.first {
+            let detail = if detail.is_empty() {
+                detail
+            } else {
+                format!(" ({detail})")
+            };
+            notes.push(format!(
+                "{} {what}, first at byte {offset}{detail}",
+                self.count
+            ));
+        }
+    }
+}
+
+impl Plan {
+    fn compile(spec: &Spec, header: &HeaderValues, file: &[u8]) -> Result<Self, String> {
         let mut compiler = Compiler {
             spec,
             header,
@@ -1706,7 +1937,11 @@ impl FramedRecords {
                 field.ty.is_text(),
             )
         });
-        let only = match &spec.variant {
+        let only = match spec
+            .variant
+            .as_ref()
+            .filter(|_| spec.definition_tables.is_none())
+        {
             Some(name) => Some(
                 records
                     .variants
@@ -1732,6 +1967,8 @@ impl FramedRecords {
             .transpose()?;
         let mut variants = Vec::new();
         let mut unread = Vec::new();
+        let mut variant_scopes = Vec::new();
+        let mut lookup_variants = Vec::new();
         for (i, variant) in records.variants.iter().enumerate() {
             let mut vscope = scope.clone();
             let into = if only.is_some_and(|o| o != i) {
@@ -1740,6 +1977,18 @@ impl FramedRecords {
                 &mut columns
             };
             let fields = compiler.fields(&variant.fields, &mut vscope, into, true)?;
+            if let Some(lookup) = &records.definition_lookup {
+                let slot = |name: &str| {
+                    vscope
+                        .slot(name)
+                        .ok_or_else(|| format!("lookup: no field named {name}"))
+                };
+                lookup_variants.push(LookupVariant {
+                    key: slot(&lookup.keys[&variant.name])?,
+                    payload: slot(&lookup.payload)?,
+                    length: lookup.lengths[&variant.name],
+                });
+            }
             let size = variant
                 .size
                 .as_ref()
@@ -1762,6 +2011,7 @@ impl FramedRecords {
                     }
                 }
             }
+            variant_scopes.push(vscope);
             variants.push(VariantPlan {
                 name: Arc::from(variant.name.as_str()),
                 ints,
@@ -1788,46 +2038,90 @@ impl FramedRecords {
         } else {
             None
         };
-        let checksum = records
-            .checksum
-            .as_ref()
-            .map(|c| -> Result<ChecksumPlan, String> {
-                // A field of a variant has a slot of its own in each scope; the checksum
-                // names one by name, so look in every variant's.
-                let slot_of = |name: &str| -> Option<usize> {
-                    scope.slot(name).or_else(|| {
-                        variants
-                            .iter()
-                            .find_map(|v| v.fields.iter().find(|f| f.name == name).map(|f| f.slot))
-                    })
-                };
-                let field = slot_of(&c.field).ok_or("checksum: no such field")?;
-                let to =
-                    c.to.as_deref()
-                        .map_or(Some(field), slot_of)
-                        .ok_or("checksum: no such field")?;
-                let from = c
-                    .from
-                    .as_deref()
-                    .map(slot_of)
-                    .map(|s| s.ok_or("checksum: no such field"))
-                    .transpose()?;
+        let lookup = records.definition_lookup.as_ref().map(|lookup| LookupPlan {
+            definitions: lookup.definitions.clone(),
+            variants: lookup_variants,
+            key_out: Compiler::column(
+                &mut columns,
+                &lookup.output_key,
+                DataType::UInt64,
+                Sink::Bits {
+                    width: 64,
+                    labels: None,
+                    values: Vec::new(),
+                },
+                false,
+            ),
+            name_out: Compiler::column(
+                &mut columns,
+                &lookup.output_name,
+                DataType::String,
+                Sink::Text(Vec::new()),
+                false,
+            ),
+        });
+        let mut presence = Vec::new();
+        if let Some(tables) = &spec.definition_tables {
+            for (name, field) in &tables.presence {
+                if columns.iter().any(|c| c.name.as_str() == name) || name == "checksum_ok" {
+                    return Err(format!("tables.presence: duplicate column {name}"));
+                }
+                let common = scope.slot(field);
+                let variants: Vec<_> = variant_scopes
+                    .iter()
+                    .map(|scope| scope.slot(field))
+                    .collect();
+                if common.is_none() && variants.iter().all(Option::is_none) {
+                    return Err(format!("tables.presence: no field named {field}"));
+                }
                 let out = Compiler::column(
                     &mut columns,
-                    "checksum_ok",
+                    name,
                     DataType::Boolean,
                     Sink::Flag(Vec::new()),
                     false,
                 );
-                Ok(ChecksumPlan {
-                    algo: c.algo,
-                    field,
-                    from,
-                    to,
+                presence.push(Presence {
                     out,
+                    common,
+                    variants,
+                });
+            }
+        }
+        let checksum = records.checksum.as_ref().map(|c| {
+            let resolve = |fields: &[FieldPlan]| -> Option<ChecksumFields> {
+                let slot_of = |name: &str| {
+                    scope
+                        .slot(name)
+                        .or_else(|| fields.iter().find(|f| f.name == name).map(|f| f.slot))
+                };
+                let field = slot_of(&c.field)?;
+                Some(ChecksumFields {
+                    field,
+                    from: match c.from.as_deref() {
+                        Some(name) => Some(slot_of(name)?),
+                        None => None,
+                    },
+                    to: c.to.as_deref().map_or(Some(field), slot_of)?,
                 })
-            })
-            .transpose()?;
+            };
+            let common = resolve(&[]);
+            let variants = variants.iter().map(|v| resolve(&v.fields)).collect();
+            let out = Compiler::column(
+                &mut columns,
+                "checksum_ok",
+                DataType::Boolean,
+                Sink::Flag(Vec::new()),
+                false,
+            );
+            ChecksumPlan {
+                algo: c.algo,
+                append_value: c.append_value.clone(),
+                common,
+                variants,
+                out,
+            }
+        });
         if columns.is_empty() {
             return Err("the records have no named field".into());
         }
@@ -1835,6 +2129,9 @@ impl FramedRecords {
         let fixed_size = match size {
             Some(SizeRef::Given(n)) => Some(n),
             None if variants.is_empty() => common.iter().try_fold(0usize, |sum, f| {
+                if f.condition.is_some() {
+                    return None;
+                }
                 let width = match (&f.kind, f.count) {
                     (Kind::Fixed { width, .. }, None) => *width,
                     (Kind::Fixed { width, .. }, Some(SizeRef::Given(n))) => width.checked_mul(n)?,
@@ -1861,8 +2158,13 @@ impl FramedRecords {
         if matches!(size, Some(SizeRef::Given(0))) && records.sync.is_empty() {
             return Err("a record takes no bytes".into());
         }
+        if records.recover && !compiler.deltas.is_empty() {
+            return Err("recovery: running sums cannot cross a damaged record".into());
+        }
         let plan = Plan {
             framing: records.framing,
+            confirm_records: spec.confirm_records,
+            recover: records.recover,
             common,
             type_slot,
             variants,
@@ -1872,6 +2174,12 @@ impl FramedRecords {
             align: records.align as usize,
             sync: records.sync.clone(),
             checksum,
+            lookup,
+            presence,
+            index_payloads: spec
+                .definition_tables
+                .as_ref()
+                .is_some_and(|tables| tables.by_definition),
             chunk_header,
             chunk_count,
             chunk_slots,
@@ -1882,10 +2190,53 @@ impl FramedRecords {
             only,
             sources: Vec::new(),
         };
-        let plan = Plan {
+        Ok(Self {
             sources: sources(&plan),
             ..plan
-        };
+        })
+    }
+}
+
+/// Confirm at least one complete record in the bounded prefix used for matching.
+pub(super) fn confirmed(spec: &Spec, head: &[u8]) -> bool {
+    let head = &head[..head.len().min(formats::MAX_MATCH_READ as usize)];
+    let spec = spec.for_file(head);
+    let Ok(header) = formats::read_header(&spec, head) else {
+        return false;
+    };
+    let Ok(plan) = Plan::compile(&spec, &header, head) else {
+        return false;
+    };
+    let Ok(start) = usize::try_from(header.size) else {
+        return false;
+    };
+    let mut walker = Walker::new(&plan, head);
+    let mut pos = start;
+    while pos < head.len() {
+        let before = pos;
+        match walker.record(head, &mut pos, head.len(), None, None) {
+            Ok(Got::Row) if walker.validated() => return true,
+            Ok(Got::Row | Got::Skipped) if pos > before => {
+                pos = start + (pos - start).div_ceil(plan.align) * plan.align;
+            }
+            _ => break,
+        }
+    }
+    false
+}
+
+impl FramedRecords {
+    /// Read `spec`'s records from `bytes[data]`, with `header` read already.
+    pub fn open(
+        spec: &Spec,
+        bytes: Arc<Bytes>,
+        header: &HeaderValues,
+        data: Range<usize>,
+        named: &str,
+        path: Option<&std::path::Path>,
+    ) -> Result<(Self, Vec<String>), String> {
+        let file = bytes.as_slice();
+        let plan = Plan::compile(spec, header, file)?;
         let mut found = Found::default();
         let chunks = if let Some(capture) = &spec.capture {
             let _ = capture;
@@ -1910,16 +2261,19 @@ impl FramedRecords {
             chunks,
             index: Arc::new(Index::Walk(Vec::new())),
             table: None,
+            payload_rows: Arc::default(),
             rows: 0,
             schema: Arc::new(schema),
             cache: Mutex::new(VecDeque::new()),
         };
-        let ring = records
+        let ring = spec
+            .records
             .ring
             .as_ref()
             .map(|r| header.resolve_any(r, "ring"))
             .transpose()?;
-        let count = records
+        let count = spec
+            .records
             .count
             .as_ref()
             .map(|c| header.resolve_any(c, "count"))
@@ -1927,10 +2281,15 @@ impl FramedRecords {
         // The walk of this file with this spec, kept from an earlier open of it.
         let kept = path
             .and_then(crate::formats::indexed::peek::<KeptWalk>)
-            .filter(|k| k.spec == *spec && k.spec.variant == spec.variant && k.data == data);
+            .filter(|k| {
+                k.spec == *spec
+                    && (spec.definition_tables.is_some() || k.spec.variant == spec.variant)
+                    && k.data == data
+            });
         if let Some(kept) = kept {
             records_read.index = kept.index.clone();
             records_read.table = kept.table.clone();
+            records_read.payload_rows = kept.payload_rows.clone();
             records_read.rows = kept.rows;
             found.notes.extend(kept.notes.iter().cloned());
             return Ok((records_read, found.notes));
@@ -1954,6 +2313,7 @@ impl FramedRecords {
                     data,
                     index: records_read.index.clone(),
                     table: records_read.table.clone(),
+                    payload_rows: records_read.payload_rows.clone(),
                     rows: records_read.rows,
                     notes: found.notes[before..].to_vec(),
                 }),
@@ -1971,6 +2331,8 @@ impl FramedRecords {
                     && plan.only.is_none()
                     && plan.sync.is_empty()
                     && plan.suffix.is_none()
+                    && !plan.confirm_records
+                    && !plan.common.iter().any(|f| f.allowed_bits.is_some())
                     // A running sum needs every record before the one read.
                     && plan.deltas.is_empty()
                     && matches!(chunk.source, ChunkSource::Map(_))
@@ -2062,6 +2424,16 @@ impl FramedRecords {
             starts: crate::formats::indexed::Offsets::for_file(file.len()),
             tags: Vec::new(),
         });
+        let mut payload_rows = PayloadIndex::new();
+        let mut payload_count = 0;
+        let mut bad_checksums = Occurrences::default();
+        let mut bad_layouts = Occurrences::default();
+        let mut unknown_ids = Occurrences::default();
+        let mut ambiguous_ids = Occurrences::default();
+        let mut unsupported = Occurrences::default();
+        let mut truncations = Occurrences::default();
+        let mut recoveries = Occurrences::default();
+        let mut recovery_bytes = 0usize;
         'chunks: for ci in 0..self.chunks.len() {
             if limit.is_some_and(|l| rows >= l) || rows >= max_rows {
                 break;
@@ -2073,7 +2445,7 @@ impl FramedRecords {
                 checkpoints.push(Checkpoint {
                     row: rows,
                     chunk: ci as u32,
-                    pos: u32::MAX,
+                    pos: usize::MAX,
                     taken: 0,
                     acc: walker.acc.clone().into_boxed_slice(),
                 });
@@ -2102,7 +2474,7 @@ impl FramedRecords {
                     checkpoints.push(Checkpoint {
                         row: rows,
                         chunk: ci as u32,
-                        pos: cursor.pos as u32,
+                        pos: cursor.pos,
                         taken: cursor.taken as u32,
                         acc: walker.acc.clone().into_boxed_slice(),
                     });
@@ -2110,7 +2482,67 @@ impl FramedRecords {
                 let before = cursor.pos;
                 match walker.record(chunk_bytes, &mut cursor.pos, cursor.end, None, None) {
                     Ok(got @ (Got::Row | Got::Skipped)) => {
+                        if let Some((offset, reason)) = walker.recovered.take() {
+                            recovery_bytes += walker.record_start - offset;
+                            if let Stop::Unsupported { field, offset } = &reason {
+                                unsupported.add(*offset, || field.clone());
+                            }
+                            if matches!(reason, Stop::Truncated) {
+                                truncations.add(offset, String::new);
+                            }
+                            recoveries.add(offset, || {
+                                format!("resumed at byte {}", walker.record_start)
+                            });
+                        }
+                        if plan.confirm_records || plan.recover || plan.lookup.is_some() {
+                            let start = walker.record_start;
+                            if walker.checksum_ok == Some(false) {
+                                bad_checksums.add(start, String::new);
+                            }
+                            if walker.layout_ok == Some(false) {
+                                bad_layouts.add(start, String::new);
+                            }
+                            if let Some((lookup, variant)) =
+                                plan.lookup.as_ref().zip(walker.variant)
+                                && let Some(id) = walker.frame.ints[lookup.variants[variant].key]
+                                    .and_then(|id| u64::try_from(id).ok())
+                            {
+                                match lookup.definitions.0.get(&id) {
+                                    None => unknown_ids.add(start, || format!("ID {id}")),
+                                    Some(Entry::Ambiguous(names)) => ambiguous_ids
+                                        .add(start, || format!("ID {id} in {}", names.join(", "))),
+                                    Some(Entry::Known(_)) => {}
+                                }
+                            }
+                        }
                         if got == Got::Row {
+                            if plan.index_payloads
+                                && walker.validated()
+                                && let Some((lookup, variant)) =
+                                    plan.lookup.as_ref().zip(walker.variant)
+                            {
+                                let variant = &lookup.variants[variant];
+                                if let Some((id, (start, end))) = walker.frame.ints[variant.key]
+                                    .and_then(|id| u64::try_from(id).ok())
+                                    .zip(
+                                        walker.frame.starts[variant.payload]
+                                            .zip(walker.frame.ends[variant.payload]),
+                                    )
+                                {
+                                    if payload_count >= indexed_records {
+                                        return Err(format!(
+                                            "tables: payload indexing exceeds the {indexed_records}-record limit"
+                                        ));
+                                    }
+                                    payload_count += 1;
+                                    payload_rows.entry(id).or_default().push(PayloadRow {
+                                        timeline: rows as IdxSize,
+                                        start,
+                                        len: end - start,
+                                        length: variant.length,
+                                    });
+                                }
+                            }
                             rows += 1;
                             if let Some(t) = table.as_mut() {
                                 if t.tags.len() >= indexed_records {
@@ -2142,7 +2574,7 @@ impl FramedRecords {
                     Ok(Got::None) => {
                         // A checkpoint pushed for a record that is not there.
                         if checkpoints.last().is_some_and(|c: &Checkpoint| {
-                            c.row == rows && c.chunk == ci as u32 && c.pos == before as u32
+                            c.row == rows && c.chunk == ci as u32 && c.pos == before
                         }) {
                             checkpoints.pop();
                         }
@@ -2150,7 +2582,7 @@ impl FramedRecords {
                     }
                     Err(stop) => {
                         if checkpoints.last().is_some_and(|c: &Checkpoint| {
-                            c.row == rows && c.chunk == ci as u32 && c.pos == before as u32
+                            c.row == rows && c.chunk == ci as u32 && c.pos == before
                         }) {
                             checkpoints.pop();
                         }
@@ -2161,8 +2593,18 @@ impl FramedRecords {
                         };
                         match stop {
                             Stop::Truncated => {
+                                if plan.recover {
+                                    truncations.add(before, String::new);
+                                }
                                 let rest = &chunk_bytes[before..cursor.end];
                                 found.notes.push(trailing_note(&what, rest));
+                            }
+                            Stop::Unsupported { field, offset } => {
+                                unsupported.add(offset, || field.clone());
+                                found.notes.push(format!(
+                                    "unsupported bits in `{field}` at byte {offset}, {} bytes from record start left out",
+                                    cursor.end - before
+                                ));
                             }
                             Stop::Said(said) => {
                                 found.notes.push(format!(
@@ -2200,6 +2642,22 @@ impl FramedRecords {
                 "header says {l} records {} {rows} shown",
                 crate::glyphs::get().middot
             ));
+        }
+        self.payload_rows = Arc::new(payload_rows);
+        unsupported.note(&mut found.notes, "records with unsupported bits");
+        truncations.note(&mut found.notes, "truncated records");
+        bad_checksums.note(&mut found.notes, "records with failed checksums");
+        bad_layouts.note(
+            &mut found.notes,
+            "records with incompatible payload lengths",
+        );
+        unknown_ids.note(&mut found.notes, "records with unknown definitions");
+        ambiguous_ids.note(&mut found.notes, "records with ambiguous definitions");
+        if recovery_bytes > 0 {
+            recoveries.note(
+                &mut found.notes,
+                &format!("damaged regions totaling {recovery_bytes} skipped bytes"),
+            );
         }
         found.skipped += walker.skipped;
         self.rows = rows as usize;
@@ -2391,8 +2849,8 @@ impl FramedRecords {
                     continue;
                 }
             };
-            if first && cp.pos != u32::MAX {
-                cursor.pos = cp.pos as usize;
+            if first && cp.pos != usize::MAX {
+                cursor.pos = cp.pos;
                 cursor.taken = u64::from(cp.taken);
             }
             first = false;
@@ -2649,6 +3107,8 @@ impl Plan {
     fn bare(fields: Vec<FieldPlan>, slots: usize) -> Self {
         Self {
             framing: Framing::Fixed,
+            confirm_records: false,
+            recover: false,
             common: fields,
             type_slot: None,
             variants: Vec::new(),
@@ -2658,6 +3118,9 @@ impl Plan {
             align: 1,
             sync: Vec::new(),
             checksum: None,
+            lookup: None,
+            presence: Vec::new(),
+            index_payloads: false,
             chunk_header: Vec::new(),
             chunk_count: None,
             chunk_slots: 0,
@@ -2686,6 +3149,7 @@ fn sources(plan: &Plan) -> Vec<Vec<Source>> {
         let mut offset = Some(plan.sync.len());
         for f in fields {
             let width = match (&f.kind, f.count) {
+                _ if f.condition.is_some() => None,
                 (Kind::Fixed { width, .. }, None) => Some(*width),
                 (Kind::Fixed { width, .. }, Some(SizeRef::Given(n))) => width.checked_mul(n),
                 (
@@ -2700,7 +3164,7 @@ fn sources(plan: &Plan) -> Vec<Vec<Source>> {
                 (Some(offset), Kind::Fixed { .. }, Some(_)) if f.delta == Delta::None => {
                     Source::At {
                         offset,
-                        field: f.clone(),
+                        field: Box::new(f.clone()),
                     }
                 }
                 _ => Source::Walk,
@@ -2720,6 +3184,13 @@ fn sources(plan: &Plan) -> Vec<Vec<Source>> {
     }
     if let Some(c) = plan.type_out {
         out[c].fill(Source::Label);
+    }
+    for presence in &plan.presence {
+        out[presence.out].fill(Source::Walk);
+    }
+    if let Some(lookup) = &plan.lookup {
+        out[lookup.key_out].fill(Source::Walk);
+        out[lookup.name_out].fill(Source::Walk);
     }
     for c in plan.checksum.iter().map(|c| c.out).chain(plan.time_out) {
         out[c].fill(Source::Walk);

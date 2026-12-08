@@ -139,6 +139,15 @@ a different field in two variants; one column has one type, so name them
 apart``. A variant's field cannot take a common field's name either (``a second
 field named `kind` ``), nor be named `type`.
 
+Put fields shared after the variant header under `[records.tail]` in its
+`fields` list. Each tail field can refer to preceding fields, including fields
+in the selected variant. A variant's `after_tail` list adds fields after that
+shared tail. Record checksums resolve field names in the selected layout.
+Use `when = { field = "flags", mask = 1 }` to consume a field only when any
+of the masked bits in an earlier unsigned field is set. A skipped field is
+null. Use `allowed_bits` on an unsigned scalar to reject records that set
+bits outside the given mask.
+
 `datui --table add day.ord` opens one variant as its own table: only its
 records and its columns.
 
@@ -147,6 +156,77 @@ details read `records  2 types (spec)` and each type's column count
 (`add 5 · exec 4`). Enter opens every record; → lists the record types, one row
 each at `day.ord/add`, and Enter on one opens it alone. That path also opens the
 record type from the command line, and it is what the recents list keeps.
+
+### Definition lookup
+
+A variant record can use `[records.lookup]` to map a numeric wire ID to a
+named payload layout. Place `definitions.toml` beside the format spec.
+Its `[definition_sets.NAME]` table maps definition names to paths through
+`files` and lists the active names in `defaults`. Paths in `files` are
+relative to the manifest. Each definition file has a matching `name` and
+a list of `[[messages]]` with `id`, `name`, `base_length`,
+`payload_length`, `fields`, and optional unsigned `values`.
+
+| Lookup key | Value |
+| --- | --- |
+| `definition_set` | The set name in the adjacent manifest |
+| `key` | One unsigned scalar field name per framing variant |
+| `payload` | The bytes field with the record payload |
+| `length` | One policy per variant, either `base_exact` or `zero_pad_trailing_allow_extra` |
+| `output_key` | The output column name for the normalized numeric ID |
+| `output_name` | The output column name for the resolved definition name |
+
+Fields in a payload layout use byte offsets starting at zero. A fixed-width
+field can have a `count`. A `str` or `bytes` field takes its width from
+`count`. A field must fit wholly within the base or extension region.
+Identical definitions for an ID resolve together. Conflicting definitions
+leave the name null.
+
+To append a byte from the matched definition to the checksum input, set
+`append = { lookup = "seed", type = "u1" }` in the record checksum. This
+uses `values.seed` and consumes no file bytes. An unavailable definition
+or value leaves the checksum result null.
+
+Register local definition files in `[definition_sets.NAME]` in `config.toml`
+with the `dialect_files` list. Each path is relative to the config file that
+declares it. A higher-priority list replaces the previous one. Use
+`--definition NAME=DIALECT` to prefer one available definition file for
+IDs it defines. Other IDs continue to use the manifest defaults.
+
+### Timeline and typed tables
+
+Open the log normally to see its timeline. Press <kbd>T</kbd> or use
+`--table NAME` to open a typed table with the rows that pass both the
+checksum and payload layout checks.
+
+| `[tables]` key | Value |
+| --- | --- |
+| `timeline` | Name of the table shown on open |
+| `columns` | Record columns shown in the timeline, in display order |
+| `by_definition` | `true` to list the validated record types as tables |
+| `metadata` | Timeline columns carried into each typed table, before its payload fields |
+| `inspector_fields` | Additional timeline fields available in the inspector |
+| `presence` | Map a Boolean column name to a field whose presence it reports |
+
+With `base_exact`, the payload must match the definition's base width.
+The typed table shows null for its extension fields. With
+`zero_pad_trailing_allow_extra`, omitted trailing bytes decode as zeros.
+The typed table uses the known layout and the timeline retains the full
+transmitted payload. Fixed-width character fields use UTF-8 and trim
+trailing NUL bytes and spaces.
+
+### Recovery
+
+Set `require = ["checksum", "payload_layout"]` in `[records.recovery]`
+when the spec uses a definition lookup, or `require = ["checksum"]` without
+one. Recovery works on unaligned variant records without running sums.
+At an established boundary, a complete readable record is kept even if
+the checksum fails or is unavailable. When framing fails, the reader checks
+candidate starts over the next 64 KiB, reading at most 4 KiB per candidate.
+It resumes only at a complete record that passes the required checks.
+The Notes tab gives the number of skipped bytes and the first damaged
+offset, along with counts of checksum failures, payload length failures,
+and unknown or ambiguous definitions.
 
 ## Documentation
 

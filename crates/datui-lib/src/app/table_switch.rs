@@ -49,6 +49,30 @@ pub fn of(state: &DataTableState, paths: &[PathBuf], options: &OpenOptions) -> O
         return Some(from_detail(file, detail, options.table.as_deref()));
     }
     if let Some(read) = state.format_read()
+        && !read.records.definition_tables().is_empty()
+    {
+        let names = read.records.definition_tables();
+        let current = read
+            .spec
+            .variant
+            .as_ref()
+            .and_then(|name| names.iter().position(|table| table == name))
+            .or(Some(0));
+        return Some(Tables {
+            file,
+            tables: names
+                .iter()
+                .enumerate()
+                .map(|(i, name)| Table {
+                    table: (i != 0).then(|| name.clone()),
+                    label: name.clone(),
+                    detail: if i == 0 { "timeline" } else { "record type" }.to_owned(),
+                })
+                .collect(),
+            current,
+        });
+    }
+    if let Some(read) = state.format_read()
         && !read.spec.is_delimited()
         && read.spec.records.variants.len() > 1
     {
@@ -88,6 +112,11 @@ pub fn several(state: &DataTableState, paths: &[PathBuf], options: &OpenOptions)
         && !detail.tables.is_empty()
     {
         return detail.tables.len() > 1;
+    }
+    if let Some(read) = state.format_read()
+        && !read.records.definition_tables().is_empty()
+    {
+        return read.records.definition_tables().len() > 1;
     }
     if let Some(read) = state.format_read()
         && !read.spec.is_delimited()

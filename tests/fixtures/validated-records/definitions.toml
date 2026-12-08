@@ -1,0 +1,3 @@
+[definition_sets.instruments]
+defaults = ["bench"]
+files = { bench = "bench.toml" }

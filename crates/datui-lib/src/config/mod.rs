@@ -264,6 +264,9 @@ pub struct AppConfig {
     pub views: ViewsConfig,
     pub clipboard: ClipboardConfig,
     pub formats: FormatsConfig,
+    pub definition_sets: std::collections::BTreeMap<String, DefinitionSetConfig>,
+    #[serde(skip)]
+    pub selected_definitions: std::collections::BTreeMap<String, String>,
     pub limits: LimitsConfig,
     pub log: LogConfig,
     pub theme: ThemeConfig,
@@ -1737,6 +1740,13 @@ pub struct FormatsConfig {
     pub path: Vec<String>,
 }
 
+/// Local files registered for one named payload definition set.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DefinitionSetConfig {
+    pub dialect_files: Vec<PathBuf>,
+}
+
 /// `[clipboard]`: how the copy dialog reaches the system clipboard.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -1843,6 +1853,8 @@ impl Default for AppConfig {
             views: ViewsConfig::default(),
             clipboard: ClipboardConfig::default(),
             formats: FormatsConfig::default(),
+            definition_sets: Default::default(),
+            selected_definitions: Default::default(),
             limits: LimitsConfig::DEFAULT,
             log: LogConfig::default(),
             theme: ThemeConfig::default(),
@@ -2311,6 +2323,18 @@ impl ConfigLayer {
                 }
             }
         }
+        if let Some(toml::Value::Table(sets)) = self.table.get_mut("definition_sets") {
+            for (_, set) in sets.iter_mut() {
+                if let Some(toml::Value::Array(files)) = set.get_mut("dialect_files") {
+                    for file in files {
+                        if let toml::Value::String(path) = file {
+                            let expanded = expand_path(path);
+                            *path = dir.join(expanded).to_string_lossy().into_owned();
+                        }
+                    }
+                }
+            }
+        }
         if let Some(toml::Value::Array(files)) = self.table.get_mut("catalogs") {
             for entry in files {
                 // A path, or a table's `path`.
@@ -2373,7 +2397,9 @@ fn unknown_keys_in(table: &toml::Table) -> Vec<String> {
             } else {
                 format!("{prefix}.{key}")
             };
-            if datui_cli::settings::find(&path).is_some() {
+            if datui_cli::settings::find(&path).is_some()
+                || (prefix.starts_with("definition_sets.") && key == "dialect_files")
+            {
                 continue;
             }
             if let Some((_, moved)) = RETIRED_KEYS.iter().find(|(key, _)| *key == path) {
@@ -3859,6 +3885,43 @@ mod tests {
                 toml::from_str::<toml::Table>(&format!("v = {example}")).unwrap()["v"].clone();
             layer_at(setting.key, value).unwrap_or_else(|e| panic!("{}: {e}", setting.key));
         }
+    }
+
+    #[test]
+    fn definition_paths_keep_their_layer_origin_and_the_list_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("config.toml");
+        let imported = dir.path().join("shared").join("base.toml");
+        std::fs::create_dir(imported.parent().unwrap()).unwrap();
+        std::fs::write(
+            &imported,
+            r#"
+[definition_sets.inherited]
+dialect_files = ["kept.toml"]
+[definition_sets.replaced]
+dialect_files = ["old.toml"]
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            &root,
+            r#"
+import = ["shared/base.toml"]
+[definition_sets.replaced]
+dialect_files = ["new.toml"]
+"#,
+        )
+        .unwrap();
+        let layers = AppConfig::read_layers(&root, &[]).unwrap();
+        let config = AppConfig::from_layers(layers.into_iter().map(|(_, layer)| layer)).unwrap();
+        assert_eq!(
+            config.definition_sets["inherited"].dialect_files,
+            [imported.parent().unwrap().join("kept.toml")]
+        );
+        assert_eq!(
+            config.definition_sets["replaced"].dialect_files,
+            [dir.path().join("new.toml")]
+        );
     }
 
     #[test]

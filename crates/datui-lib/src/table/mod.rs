@@ -820,6 +820,10 @@ impl DataTableState {
             // The reader counted records from the file size; a frame count would build the whole
             // row index.
             self.set_num_rows(read.records.rows());
+            let inspector_fields = read.records.inspector_fields();
+            self.view
+                .column_order
+                .retain(|column| !inspector_fields.contains(column));
         }
         self.pushdown = pushdown;
         self.source_hold = hold;

@@ -174,7 +174,7 @@ pub fn route(path: &Path, asked: &Asked, registry: &Registry) -> Result<Route, S
                 file.display()
             ));
         }
-        let spec = Spec::load(file).map_err(|e| e.to_string())?;
+        let spec = registry.load_spec(file).map_err(|e| e.to_string())?;
         Some(Choice {
             spec: Arc::new(spec),
             by: Chosen::SpecFile,
@@ -182,7 +182,11 @@ pub fn route(path: &Path, asked: &Asked, registry: &Registry) -> Result<Route, S
         })
     } else if let Some(name) = &asked.spec_name {
         let spec = registry.get(name).ok_or_else(|| {
-            format!("no format named {name} on the search path; `datui formats` lists them")
+            registry
+                .definition_error(|spec| spec.name == *name)
+                .unwrap_or_else(|| {
+                    format!("no format named {name} on the search path; `datui formats` lists them")
+                })
         })?;
         Some(Choice {
             spec: spec.clone(),
@@ -192,6 +196,7 @@ pub fn route(path: &Path, asked: &Asked, registry: &Registry) -> Result<Route, S
     } else {
         None
     };
+    registry.validate_selection_sets(explicit.as_ref().map(|choice| choice.spec.as_ref()))?;
     if asked.text_only
         && let Some(choice) = &explicit
         && !choice.spec.is_delimited()
@@ -204,7 +209,7 @@ pub fn route(path: &Path, asked: &Asked, registry: &Registry) -> Result<Route, S
     let choice = match explicit {
         Some(choice) => choice,
         None => {
-            if asked.builtin || registry.is_empty() {
+            if asked.builtin {
                 return Ok(Route::Elsewhere);
             }
             let is_dir = path.is_dir();
@@ -220,6 +225,9 @@ pub fn route(path: &Path, asked: &Asked, registry: &Registry) -> Result<Route, S
                 spec_head(path, compression, reach)
             });
             let Some(matched) = matched else {
+                if let Some(error) = registry.definition_error(|spec| spec.glob_matches(&inner)) {
+                    return Err(error);
+                }
                 return Ok(Route::Elsewhere);
             };
             let mut specs = matched.specs.into_iter();
@@ -343,7 +351,7 @@ pub fn command(
 ) -> (String, i32) {
     crate::limits::set(config.limits);
     let path = search_path_for(config);
-    let registry = Registry::load(&path);
+    let registry = Registry::configured(&path, config, args.definition.iter().cloned());
     match action {
         None => (registry.listing(&path), 0),
         Some(crate::cli::FormatsAction::Check { spec, file }) => {
@@ -375,7 +383,11 @@ pub(crate) fn check(
         return check_dbc(&dbc, file);
     }
     let spec = if as_file.is_file() {
-        Arc::new(Spec::load(as_file).map_err(|e| format!("error: {e}\n"))?)
+        Arc::new(
+            registry
+                .load_spec(as_file)
+                .map_err(|e| format!("error: {e}\n"))?,
+        )
     } else if let Some(spec) = registry.get(named) {
         spec.clone()
     } else {
@@ -389,6 +401,8 @@ pub(crate) fn check(
         }
         return Err(said);
     };
+    registry.validate_selection_sets(Some(&spec))?;
+
     let mut out = format!("{}: ok\n", spec.name);
     if let Some(from) = &spec.path {
         out.push_str(&format!("  from {}\n", from.display()));
@@ -406,7 +420,12 @@ pub(crate) fn check(
         .filter(|f| f.name.is_some())
         .count();
     out.push_str(&format!("  {named_fields} record fields"));
-    if let Some(width) = given_width(&spec.records.fields) {
+    if !spec.records.variants.is_empty() {
+        out.push_str(&format!(
+            " in the common prefix, {} layouts",
+            spec.records.variants.len()
+        ));
+    } else if let Some(width) = given_width(&spec.records.fields) {
         let size = match spec.records.size {
             Some(Amount::Given(size)) => size,
             _ => width,

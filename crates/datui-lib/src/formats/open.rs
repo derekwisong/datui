@@ -119,7 +119,8 @@ impl Spec {
 
     /// The spec reading the variant `name` alone: only its records, and only its columns.
     pub fn with_variant(&self, name: &str) -> Result<Spec, String> {
-        if !self.records.variants.iter().any(|v| v.name == name) {
+        if self.definition_tables.is_none() && !self.records.variants.iter().any(|v| v.name == name)
+        {
             let names: Vec<&str> = self
                 .records
                 .variants
@@ -199,8 +200,16 @@ impl Spec {
                 path,
             )?;
             notes.extend(more);
+            let records = Arc::new(records);
+            let records: Arc<dyn SpecRecords> = if let Some(tables) = &spec.definition_tables {
+                crate::formats::framed_records::definition_view::DefinitionView::open(
+                    records, spec, &header, tables,
+                )?
+            } else {
+                records
+            };
             return Ok(Opened {
-                records: Arc::new(records),
+                records,
                 notes,
                 header,
             });

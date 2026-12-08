@@ -17,6 +17,8 @@ impl Field {
             file: None,
             at: None,
             encoding: Encoding::Utf8,
+            condition: None,
+            allowed_bits: None,
             delta: Delta::None,
             bits: Vec::new(),
             group: Vec::new(),

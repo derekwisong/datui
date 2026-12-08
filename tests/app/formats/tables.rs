@@ -410,3 +410,146 @@ fn a_sort_after_a_query_on_a_sqlite_table() {
     assert_eq!(state.get_sort_columns(), ["id"]);
     assert_eq!(current_rows(&app), 3, "the query's rows, sorted");
 }
+
+#[test]
+fn t_switches_between_validated_payload_tables_and_the_timeline() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("run.instrument");
+    std::fs::write(
+        &data,
+        [
+            1, 16, 1, 2, 0x34, 0x12, 80, // Sample, base layout.
+            2, 17, 1, 1, 1, 9, 19, 77, // Sample, zero-shortened, with trailer.
+            99, 7, 16, 2, 1, 4, 0, // Damage, including a candidate with a bad checksum.
+            7, 16, 1, 1, 4, 13, // Passing checksum, incompatible base layout.
+            2, 16, 2, 1, 4, 16, // State, first validated boundary after damage.
+            1, 16, 2, 1, 4, 0, // Complete State with a bad checksum.
+            1, 16, 5, 1, 33, 0, // Unknown ID.
+            1, 16, 1, 1, 4, 13, // Established framing, incompatible base layout.
+            1, 16, // Truncated final record.
+        ],
+    )
+    .unwrap();
+
+    let (tx, rx) = mpsc::channel();
+    let mut app = App::new(tx.clone(), common::test_runtime());
+    let formats = Registry::load(&[PathBuf::from("tests/fixtures/validated-records")]);
+    assert!(formats.errors.is_empty(), "{:?}", formats.errors);
+    app.set_formats(formats);
+    pump_open_until_loaded(&mut app, &rx, vec![data.clone()], OpenOptions::default());
+    assert!(app.error_message().is_none(), "{:?}", app.error_message());
+    assert_eq!(current_rows(&app), 6);
+    let state = app.data_table_state.as_ref().unwrap();
+    assert_eq!(
+        state.headers(),
+        ["sender", "event_id", "event", "checksum_ok", "tagged"]
+    );
+    let notes: Vec<_> = state.notes().into_iter().map(|note| note.summary).collect();
+    for expected in [
+        "13 skipped bytes",
+        "failed checksums",
+        "unknown definitions",
+        "incompatible payload lengths",
+    ] {
+        assert!(
+            notes.iter().any(|note| note.contains(expected)),
+            "{notes:?}"
+        );
+    }
+    let timeline = state.format_read().unwrap().records.collect(6).unwrap();
+    let tagged = timeline.column("tagged").unwrap().bool().unwrap();
+    assert_eq!(
+        (0..6).map(|row| tagged.get(row)).collect::<Vec<_>>(),
+        [
+            Some(false),
+            Some(true),
+            Some(false),
+            Some(false),
+            Some(false),
+            Some(false)
+        ]
+    );
+    assert_eq!(
+        timeline
+            .column("checksum_ok")
+            .unwrap()
+            .bool()
+            .unwrap()
+            .get(3),
+        Some(false)
+    );
+    assert_eq!(
+        timeline
+            .column("checksum_ok")
+            .unwrap()
+            .bool()
+            .unwrap()
+            .get(4),
+        None
+    );
+    assert_eq!(
+        timeline.column("payload").unwrap().binary().unwrap().get(4),
+        Some(&[33][..])
+    );
+
+    assert_eq!(
+        timeline
+            .column("checksum_ok")
+            .unwrap()
+            .bool()
+            .unwrap()
+            .get(5),
+        Some(true)
+    );
+
+    press(&mut app, KeyCode::Char(' '));
+    assert_eq!(app.overlay, Overlay::Inspect);
+    assert!(lines(&mut app).join("\n").contains("payload"));
+    press(&mut app, KeyCode::Esc);
+
+    press(&mut app, KeyCode::Char('T'));
+    assert_eq!(
+        app.pickers.table_picker.items(),
+        ["Events", "Sample", "State"]
+    );
+    pick(&mut app, "Sample");
+    open_picked(&mut app, &rx, &tx);
+    assert_eq!(current_rows(&app), 2);
+    assert_eq!(column_names(&app), ["sender", "reading", "channel"]);
+    let selected = app
+        .data_table_state
+        .as_ref()
+        .unwrap()
+        .format_read()
+        .unwrap()
+        .records
+        .collect(2)
+        .unwrap();
+    assert_eq!(
+        selected.column("reading").unwrap().u16().unwrap().get(0),
+        Some(0x1234)
+    );
+    assert_eq!(
+        selected.column("reading").unwrap().u16().unwrap().get(1),
+        Some(9)
+    );
+    assert_eq!(
+        selected.column("channel").unwrap().u8().unwrap().get(0),
+        None
+    );
+    assert_eq!(
+        selected.column("channel").unwrap().u8().unwrap().get(1),
+        Some(0)
+    );
+
+    press(&mut app, KeyCode::Char('T'));
+    pick(&mut app, "State");
+    open_picked(&mut app, &rx, &tx);
+    assert_eq!(current_rows(&app), 1);
+    assert_eq!(column_names(&app), ["sender", "mode"]);
+
+    press(&mut app, KeyCode::Char('T'));
+    pick(&mut app, "Events");
+    open_picked(&mut app, &rx, &tx);
+    assert_eq!(current_rows(&app), 6);
+}

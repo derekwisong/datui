@@ -1041,7 +1041,9 @@ checksum = { algo = "crc16\-ccitt", field = "crc", from = "len", to = "crc" }
 .EE
 .RE
 .PP
-A record checksum covers the bytes from the \fBfrom\fR field (default: the record's start) up to the \fBto\fR field (default: the checksum's own field). \fBalgo\fR is \fBcrc16\-ccitt\fR, \fBcrc16\-xmodem\fR, \fBcrc16\-modbus\fR, \fBcrc16\-arc\fR, \fBcrc32\fR, \fBcrc32c\fR, \fBsum8\fR or \fBxor8\fR; a footer checksum takes the same names.
+A record checksum covers the bytes from the \fBfrom\fR field (default: the record's start) up to the \fBto\fR field (default: the checksum's own field). \fBalgo\fR is \fBcrc16\-ccitt\fR, \fBcrc16\-xmodem\fR, \fBcrc16\-modbus\fR, \fBcrc16\-arc\fR, \fBcrc16\-mcrf4xx\fR, \fBcrc32\fR, \fBcrc32c\fR, \fBsum8\fR or \fBxor8\fR; a footer checksum takes the same names.
+.PP
+For a row spec with a record checksum, set \fBconfirm = "validated_records"\fR in \fB[match]\fR to require a complete record with a passing checksum within the first 64 KiB. An explicit \fB\-\-format\fR skips this detection test and still reports each record's checksum result.
 .SS "Compressed files"
 \fBday.l2.zst\fR, \fB.gz\fR, \fB.bz2\fR and \fB.xz\fR are decompressed to a temporary file before they are read: the loading screen says \fBDecompressing\fR, then \fBReading records\fR, and Esc stops either. The glob matches the name without the compression suffix, and magic is read from the decompressed bytes.
 .SS "Large files"
@@ -1289,9 +1291,67 @@ All records make one table, with a \fBtype\fR column naming each one's variant. 
 .PP
 A field name two variants share is one column, so it must be the same field in both: the same type, count, encoding, bits and group, and the same \fBtime\fR, \fBscale\fR, \fBfactor\fR or \fBenum\fR. Otherwise the spec is refused: \fBvariants: `px` is a different field in two variants; one column has one type, so name them apart\fR. A variant's field cannot take a common field's name either (\fBa second field named `kind`\fR), nor be named \fBtype\fR.
 .PP
+Put fields shared after the variant header under \fB[records.tail]\fR in its \fBfields\fR list. Each tail field can refer to preceding fields, including fields in the selected variant. A variant's \fBafter_tail\fR list adds fields after that shared tail. Record checksums resolve field names in the selected layout. Use \fBwhen = { field = "flags", mask = 1 }\fR to consume a field only when any of the masked bits in an earlier unsigned field is set. A skipped field is null. Use \fBallowed_bits\fR on an unsigned scalar to reject records that set bits outside the given mask.
+.PP
 \fBdatui \-\-table add day.ord\fR opens one variant as its own table: only its records and its columns.
 .PP
 On the home screen, each variant of a file a spec reads is a record type: its details read \fBrecords  2 types (spec)\fR and each type's column count (\fBadd 5 \(pc exec 4\fR). Enter opens every record; \(-> lists the record types, one row each at \fBday.ord/add\fR, and Enter on one opens it alone. That path also opens the record type from the command line, and it is what the recents list keeps.
+.PP
+\fBDefinition lookup\fR
+.PP
+A variant record can use \fB[records.lookup]\fR to map a numeric wire ID to a named payload layout. Place \fBdefinitions.toml\fR beside the format spec. Its \fB[definition_sets.NAME]\fR table maps definition names to paths through \fBfiles\fR and lists the active names in \fBdefaults\fR. Paths in \fBfiles\fR are relative to the manifest. Each definition file has a matching \fBname\fR and a list of \fB[[messages]]\fR with \fBid\fR, \fBname\fR, \fBbase_length\fR, \fBpayload_length\fR, \fBfields\fR, and optional unsigned \fBvalues\fR.
+.TP
+\fBdefinition_set\fR
+The set name in the adjacent manifest
+.TP
+\fBkey\fR
+One unsigned scalar field name per framing variant
+.TP
+\fBpayload\fR
+The bytes field with the record payload
+.TP
+\fBlength\fR
+One policy per variant, either \fBbase_exact\fR or \fBzero_pad_trailing_allow_extra\fR
+.TP
+\fBoutput_key\fR
+The output column name for the normalized numeric ID
+.TP
+\fBoutput_name\fR
+The output column name for the resolved definition name
+.PP
+Fields in a payload layout use byte offsets starting at zero. A fixed-width field can have a \fBcount\fR. A \fBstr\fR or \fBbytes\fR field takes its width from \fBcount\fR. A field must fit wholly within the base or extension region. Identical definitions for an ID resolve together. Conflicting definitions leave the name null.
+.PP
+To append a byte from the matched definition to the checksum input, set \fBappend = { lookup = "seed", type = "u1" }\fR in the record checksum. This uses \fBvalues.seed\fR and consumes no file bytes. An unavailable definition or value leaves the checksum result null.
+.PP
+Register local definition files in \fB[definition_sets.NAME]\fR in \fBconfig.toml\fR with the \fBdialect_files\fR list. Each path is relative to the config file that declares it. A higher-priority list replaces the previous one. Use \fB\-\-definition NAME=DIALECT\fR to prefer one available definition file for IDs it defines. Other IDs continue to use the manifest defaults.
+.PP
+\fBTimeline and typed tables\fR
+.PP
+Open the log normally to see its timeline. Press \fBT\fR or use \fB\-\-table NAME\fR to open a typed table with the rows that pass both the checksum and payload layout checks.
+.TP
+\fBtimeline\fR
+Name of the table shown on open
+.TP
+\fBcolumns\fR
+Record columns shown in the timeline, in display order
+.TP
+\fBby_definition\fR
+\fBtrue\fR to list the validated record types as tables
+.TP
+\fBmetadata\fR
+Timeline columns carried into each typed table, before its payload fields
+.TP
+\fBinspector_fields\fR
+Additional timeline fields available in the inspector
+.TP
+\fBpresence\fR
+Map a Boolean column name to a field whose presence it reports
+.PP
+With \fBbase_exact\fR, the payload must match the definition's base width. The typed table shows null for its extension fields. With \fBzero_pad_trailing_allow_extra\fR, omitted trailing bytes decode as zeros. The typed table uses the known layout and the timeline retains the full transmitted payload. Fixed-width character fields use UTF-8 and trim trailing NUL bytes and spaces.
+.PP
+\fBRecovery\fR
+.PP
+Set \fBrequire = ["checksum", "payload_layout"]\fR in \fB[records.recovery]\fR when the spec uses a definition lookup, or \fBrequire = ["checksum"]\fR without one. Recovery works on unaligned variant records without running sums. At an established boundary, a complete readable record is kept even if the checksum fails or is unavailable. When framing fails, the reader checks candidate starts over the next 64 KiB, reading at most 4 KiB per candidate. It resumes only at a complete record that passes the required checks. The Notes tab gives the number of skipped bytes and the first damaged offset, along with counts of checksum failures, payload length failures, and unknown or ambiguous definitions.
 .SS "Documentation"
 A spec says what its files mean with the words a catalog uses. \fBCtrl\fR+\fBE\fR on a file the spec reads, and the Info panel's Documentation tab once it is open, show it in the Documentation view. None of it changes how a file is read.
 .PP

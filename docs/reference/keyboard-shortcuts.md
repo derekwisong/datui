@@ -104,7 +104,7 @@ Where a dataset opens.
 | `< / >` | The cursor's column 4 cells narrower or wider |
 | `= / w` | Fit the cursor's column to the rows on screen; w puts it back to automatic width |
 | `b` | On a binary file read through a format spec, read it again with another spec. Clears the query, filters and sort |
-| `T` | In a file of several tables (a workbook's worksheets, a database's tables, a format spec's record types, a Hugging Face cache's splits), open another table in place of this one, as --table does. Clears the query, filters and sort, and applies a saved view for that table. On a file of one table, says so |
+| `T` | In a file of several tables (a workbook's worksheets, a database's tables, a format spec's timeline and record types, a Hugging Face cache's splits), open another table in place of this one, as --table does. Clears the query, filters and sort, and applies a saved view for that table. On a file of one table, says so |
 | `t` | Follow the file as it grows (CSV, TSV, PSV, NDJSON). The file is read again, so the query, filters and sort are cleared. While following, t pauses and resumes, and Esc stops |
 
 ### Table · Go

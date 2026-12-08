@@ -51,6 +51,7 @@ impl Spec {
                 "capture",
                 "files",
                 "sections",
+                "tables",
             ],
         )?;
         let whole = 0..0;
@@ -119,6 +120,7 @@ impl Spec {
             magic,
             magic_offset,
             expect,
+            confirm_records,
         } = match top.get("match") {
             Some(v) => reader.match_rules(v, Some(&header.fields))?,
             None => MatchRules::default(),
@@ -167,6 +169,139 @@ impl Spec {
                 "[capture]: the capture's own headers frame the payloads; leave out [header], [footer] and [blocks]",
             ));
         }
+        if confirm_records
+            && (records.checksum.is_none()
+                || layout != Layout::Rows
+                || blocks.is_some()
+                || capture.is_some()
+                || footer.is_some())
+        {
+            return Err(reader.error(
+                &top["match"].span(),
+                "confirm: validated_records needs checksummed row records without blocks, capture or footer",
+            ));
+        }
+        if confirm_records
+            || records.recover
+            || (records.definition_lookup.is_some() && records.checksum.is_some())
+        {
+            let check = records.checksum.as_ref().ok_or_else(|| {
+                reader.error(
+                    &records_value.span(),
+                    "validated records require a checksum",
+                )
+            })?;
+            let variants: Vec<&[Field]> = if records.variants.is_empty() {
+                vec![&[]]
+            } else {
+                records
+                    .variants
+                    .iter()
+                    .map(|v| v.fields.as_slice())
+                    .collect()
+            };
+            for variant in variants {
+                let fields: Vec<_> = records.fields.iter().chain(variant).collect();
+                let position = |name: &str| {
+                    fields
+                        .iter()
+                        .position(|field| field.name.as_deref() == Some(name))
+                };
+                let invalid = || {
+                    reader.error(
+                    &records_value.span(),
+                    "checksum: validated records need an unsigned scalar checksum and an ordered byte range in every layout",
+                )
+                };
+                let holder = position(&check.field).ok_or_else(invalid)?;
+                let field = fields[holder];
+                let from = check
+                    .from
+                    .as_deref()
+                    .map_or(Some(0), position)
+                    .ok_or_else(invalid)?;
+                let to = check
+                    .to
+                    .as_deref()
+                    .map_or(Some(holder), position)
+                    .ok_or_else(invalid)?;
+                if !matches!(field.ty, Type::Unsigned(width) if width == check.algo.width())
+                    || field.condition.is_some()
+                    || field.count.is_some()
+                    || (check.from.is_some() && fields[from].condition.is_some())
+                    || fields[to].condition.is_some()
+                    || from > to
+                    || to > holder
+                {
+                    return Err(invalid());
+                }
+            }
+        }
+        let definition_tables = top
+            .get("tables")
+            .map(|value| {
+                let said = |message| reader.error(&value.span(), message);
+                let tables = reader.definition_tables(value)?;
+                if records.definition_lookup.is_none()
+                    || records.checksum.is_none()
+                    || layout != Layout::Rows
+                    || blocks.is_some()
+                    || capture.is_some()
+                    || files.is_some()
+                    || records.ring.is_some()
+                {
+                    return Err(said(
+                        "tables: requires checksummed row records with a definition lookup"
+                            .to_owned(),
+                    ));
+                }
+                let mut names = std::collections::HashSet::new();
+                if tables.timeline.trim().is_empty()
+                    || tables.columns.is_empty()
+                    || tables
+                        .columns
+                        .iter()
+                        .chain(&tables.inspector_fields)
+                        .any(|name| !names.insert(name))
+                {
+                    return Err(said(
+                        "tables: expected a timeline name and distinct columns".to_owned(),
+                    ));
+                }
+                let lookup = records.definition_lookup.as_ref().expect("validated above");
+                let mut outputs = all_fields(&records)
+                    .flat_map(output_names)
+                    .collect::<std::collections::HashSet<_>>();
+                outputs.extend([
+                    lookup.output_key.clone(),
+                    lookup.output_name.clone(),
+                    "type".to_owned(),
+                    "checksum_ok".to_owned(),
+                ]);
+                for (name, field) in &tables.presence {
+                    if !all_fields(&records).any(|f| f.name.as_deref() == Some(field)) {
+                        return Err(said(format!("tables.presence: no field named {field}")));
+                    }
+                    if name.trim().is_empty() || !outputs.insert(name.clone()) {
+                        return Err(said(format!(
+                            "tables.presence: invalid or duplicate column {name}"
+                        )));
+                    }
+                }
+                if let Some(name) = names.iter().copied().find(|name| !outputs.contains(*name)) {
+                    return Err(said(format!("tables: no record column named {name}")));
+                }
+                let mut metadata = std::collections::HashSet::new();
+                for name in &tables.metadata {
+                    if !tables.columns.contains(name) || !metadata.insert(name) {
+                        return Err(said(format!(
+                            "tables.metadata: expected a distinct timeline column, got {name}"
+                        )));
+                    }
+                }
+                Ok(tables)
+            })
+            .transpose()?;
         let framed = blocks.is_some() || capture.is_some();
         if layout == Layout::Columns
             && let Some(v) = top.get("blocks").or(top.get("files"))
@@ -246,7 +381,7 @@ impl Spec {
                 ));
             }
         }
-        Ok(Self {
+        let spec = Self {
             name,
             description,
             documentation,
@@ -257,6 +392,7 @@ impl Spec {
             magic,
             magic_offset,
             expect,
+            confirm_records,
             endian,
             endian_auto,
             layout,
@@ -268,8 +404,12 @@ impl Spec {
             capture,
             files,
             sections,
+            definition_tables,
             variant: None,
-        })
+        };
+        spec.validate_definition_outputs()
+            .map_err(|message| reader.error(&records_value.span(), message))?;
+        Ok(spec)
     }
 
     /// A `kind = "delimited"` spec: a CSV-like file's reading options, with no
@@ -296,6 +436,7 @@ impl Spec {
             magic,
             magic_offset,
             expect,
+            confirm_records,
         } = match top.get("match") {
             Some(v) => reader.match_rules(v, None)?,
             None => MatchRules::default(),
@@ -312,6 +453,7 @@ impl Spec {
             magic,
             magic_offset,
             expect,
+            confirm_records,
             endian: Endian::Little,
             endian_auto: false,
             layout: Layout::Rows,
@@ -323,6 +465,7 @@ impl Spec {
             capture: None,
             files: None,
             sections: Vec::new(),
+            definition_tables: None,
             variant: None,
         })
     }
@@ -367,6 +510,51 @@ impl Spec {
         Self::parse(text, Some(from))
     }
 
+    pub(crate) fn validate_definition_outputs(&self) -> Result<(), String> {
+        let Some(lookup) = &self.records.definition_lookup else {
+            return Ok(());
+        };
+        let append = self
+            .records
+            .checksum
+            .as_ref()
+            .and_then(|check| check.append_value.as_ref());
+        let tables = self
+            .definition_tables
+            .as_ref()
+            .filter(|tables| tables.by_definition);
+        for entry in lookup.definitions.0.values() {
+            let definitions::Entry::Known(definition) = entry else {
+                continue;
+            };
+            if let Some(name) = append
+                && definition
+                    .values
+                    .get(name)
+                    .is_some_and(|value| *value > u64::from(u8::MAX))
+            {
+                return Err(format!(
+                    "{}: checksum lookup value {name} does not fit u1",
+                    definition.name
+                ));
+            }
+            if let Some(tables) = tables {
+                for field in &definition.fields {
+                    if tables.metadata.contains(&field.name) {
+                        return Err(format!(
+                            "{}: payload field {} duplicates metadata",
+                            definition.name, field.name
+                        ));
+                    }
+                }
+                if definition.fields.is_empty() && tables.metadata.is_empty() {
+                    return Err(format!("{}: typed table has no columns", definition.name));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Whether `path`'s name matches one of the spec's globs. A glob with a `/` is
     /// matched against the whole path, one without against the name.
     pub fn glob_matches(&self, path: &Path) -> bool {
@@ -407,8 +595,20 @@ impl Spec {
         })
     }
 
+    pub(crate) fn needs_glob_probe(&self) -> bool {
+        self.confirm_records || !self.expect.is_empty()
+    }
+
+    pub(crate) fn match_content(&self, head: &[u8]) -> bool {
+        self.header_matches(head)
+            && (!self.confirm_records || crate::formats::framed_records::confirmed(self, head))
+    }
+
     /// Bytes from the front of a file that settle the spec's magic and `where`.
     pub fn match_reach(&self) -> u64 {
+        if self.confirm_records {
+            return MAX_MATCH_READ;
+        }
         let magic = if self.magic.is_empty() {
             0
         } else {
@@ -520,7 +720,10 @@ impl Spec {
     /// Whether the spec reads a file's records as several variants, each listed as a
     /// table inside the file.
     pub fn lists_variants(&self) -> bool {
-        !self.is_delimited() && self.records.variants.len() > 1 && self.variant.is_none()
+        !self.is_delimited()
+            && self.definition_tables.is_none()
+            && self.records.variants.len() > 1
+            && self.variant.is_none()
     }
 
     /// The columns a file of the spec opens with, when the spec alone says them: fixed
@@ -711,9 +914,12 @@ fn field_width(field: &Field) -> Option<u64> {
 
 /// The bytes the fields take, when none of their sizes comes from the file.
 pub(crate) fn given_width(fields: &[Field]) -> Option<u64> {
-    fields
-        .iter()
-        .try_fold(0u64, |sum, f| sum.checked_add(field_width(f)?))
+    fields.iter().try_fold(0u64, |sum, f| {
+        if f.condition.is_some() {
+            return None;
+        }
+        sum.checked_add(field_width(f)?)
+    })
 }
 
 /// The bytes `fields` take, when none of their sizes comes from the file.

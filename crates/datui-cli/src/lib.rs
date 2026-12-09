@@ -269,6 +269,10 @@ pub struct Args {
     #[arg(long = "dict", value_name = "FILE", help_heading = "Open")]
     pub dict: Vec<std::path::PathBuf>,
 
+    /// Prefer a named definition file for a format spec's set. Repeatable
+    #[arg(long = "definition", value_name = "SET=NAME", value_parser = parse_definition, help_heading = "Open")]
+    pub definition: Vec<(String, String)>,
+
     /// Follow the file as it grows, as tail -f does: a local CSV, TSV, PSV or NDJSON file or Arrow IPC stream, or standard input (-). t pauses and resumes; Esc stops
     #[arg(short = 'f', long = "follow", action, help_heading = "Open")]
     pub follow: bool,
@@ -515,6 +519,15 @@ impl FormatChoice {
             Self::Builtin(_) | Self::Spec(_) => None,
         }
     }
+}
+
+fn parse_definition(text: &str) -> Result<(String, String), String> {
+    text.split_once('=')
+        .filter(|(set, name)| {
+            !set.trim().is_empty() && !name.trim().is_empty() && !name.contains('=')
+        })
+        .map(|(set, name)| (set.trim().to_owned(), name.trim().to_owned()))
+        .ok_or_else(|| "expected a definition selection as SET=NAME".to_owned())
 }
 
 /// A built-in format's name, a spec's (namespaced, `vendor.format`, so one is never

@@ -1,0 +1,48 @@
+name = "fixture.instruments"
+
+[match]
+glob = "*.instrument"
+confirm = "validated_records"
+
+[records]
+framing = "variant"
+type = "kind"
+fields = [{ name = "sender", type = "u1" }, { name = "kind", type = "u1" }]
+checksum = { algo = "sum8", field = "crc", from = "id", append = { lookup = "seed", type = "u1" } }
+
+[records.tail]
+fields = [{ name = "payload", type = "bytes", size = "length" }, { name = "crc", type = "u1" }]
+
+[records.lookup]
+definition_set = "instruments"
+key = { short = "id", wide = "id" }
+length = { short = "base_exact", wide = "zero_pad_trailing_allow_extra" }
+payload = "payload"
+output_key = "event_id"
+output_name = "event"
+
+[records.recovery]
+require = ["checksum", "payload_layout"]
+
+[[variants]]
+name = "short"
+when = 16
+fields = [{ name = "id", type = "u1" }, { name = "length", type = "u1" }]
+
+[[variants]]
+name = "wide"
+when = 17
+fields = [
+    { name = "id", type = "u1" },
+    { name = "length", type = "u1" },
+    { name = "flags", type = "u1", allowed_bits = 1 },
+]
+after_tail = [{ name = "tag", type = "u1", when = { field = "flags", mask = 1 } }]
+
+[tables]
+timeline = "Events"
+by_definition = true
+columns = ["sender", "event_id", "event", "checksum_ok", "tagged"]
+metadata = ["sender"]
+inspector_fields = ["payload"]
+presence = { tagged = "tag" }

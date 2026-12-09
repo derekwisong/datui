@@ -304,6 +304,7 @@ pub struct Checksum {
     pub from: Option<String>,
     /// The field they end before; the checksum field when `None`.
     pub to: Option<String>,
+    pub(crate) append_value: Option<String>,
 }
 
 /// The checksums a spec can name.
@@ -313,6 +314,7 @@ pub enum ChecksumAlgo {
     Crc16Xmodem,
     Crc16Modbus,
     Crc16Arc,
+    Crc16Mcrf4xx,
     Crc32,
     Crc32c,
     Sum8,
@@ -325,6 +327,7 @@ impl ChecksumAlgo {
         ("crc16-xmodem", Self::Crc16Xmodem),
         ("crc16-modbus", Self::Crc16Modbus),
         ("crc16-arc", Self::Crc16Arc),
+        ("crc16-mcrf4xx", Self::Crc16Mcrf4xx),
         ("crc32", Self::Crc32),
         ("crc32c", Self::Crc32c),
         ("sum8", Self::Sum8),
@@ -338,21 +341,50 @@ impl ChecksumAlgo {
             .map(|(_, a)| *a)
     }
 
+    fn width(self) -> u8 {
+        match self {
+            Self::Sum8 | Self::Xor8 => 1,
+            Self::Crc32 | Self::Crc32c => 4,
+            _ => 2,
+        }
+    }
+
     /// The checksum of `bytes`.
     pub fn compute(self, bytes: &[u8]) -> u64 {
+        self.compute_parts(bytes, &[])
+    }
+
+    pub(crate) fn compute_parts(self, bytes: &[u8], suffix: &[u8]) -> u64 {
         use crc::{
-            CRC_16_ARC, CRC_16_IBM_3740, CRC_16_MODBUS, CRC_16_XMODEM, CRC_32_ISCSI,
-            CRC_32_ISO_HDLC, Crc,
+            CRC_16_ARC, CRC_16_IBM_3740, CRC_16_MCRF4XX, CRC_16_MODBUS, CRC_16_XMODEM,
+            CRC_32_ISCSI, CRC_32_ISO_HDLC, Crc,
         };
+
+        macro_rules! checksum {
+            ($word:ty, $algorithm:ident) => {{
+                let crc = Crc::<$word>::new(&$algorithm);
+                let mut digest = crc.digest();
+                digest.update(bytes);
+                digest.update(suffix);
+                u64::from(digest.finalize())
+            }};
+        }
+
         match self {
-            Self::Crc16Ccitt => u64::from(Crc::<u16>::new(&CRC_16_IBM_3740).checksum(bytes)),
-            Self::Crc16Xmodem => u64::from(Crc::<u16>::new(&CRC_16_XMODEM).checksum(bytes)),
-            Self::Crc16Modbus => u64::from(Crc::<u16>::new(&CRC_16_MODBUS).checksum(bytes)),
-            Self::Crc16Arc => u64::from(Crc::<u16>::new(&CRC_16_ARC).checksum(bytes)),
-            Self::Crc32 => u64::from(Crc::<u32>::new(&CRC_32_ISO_HDLC).checksum(bytes)),
-            Self::Crc32c => u64::from(Crc::<u32>::new(&CRC_32_ISCSI).checksum(bytes)),
-            Self::Sum8 => u64::from(bytes.iter().fold(0u8, |a, b| a.wrapping_add(*b))),
-            Self::Xor8 => u64::from(bytes.iter().fold(0u8, |a, b| a ^ b)),
+            Self::Crc16Ccitt => checksum!(u16, CRC_16_IBM_3740),
+            Self::Crc16Xmodem => checksum!(u16, CRC_16_XMODEM),
+            Self::Crc16Modbus => checksum!(u16, CRC_16_MODBUS),
+            Self::Crc16Arc => checksum!(u16, CRC_16_ARC),
+            Self::Crc16Mcrf4xx => checksum!(u16, CRC_16_MCRF4XX),
+            Self::Crc32 => checksum!(u32, CRC_32_ISO_HDLC),
+            Self::Crc32c => checksum!(u32, CRC_32_ISCSI),
+            Self::Sum8 => u64::from(
+                bytes
+                    .iter()
+                    .chain(suffix)
+                    .fold(0u8, |a, b| a.wrapping_add(*b)),
+            ),
+            Self::Xor8 => u64::from(bytes.iter().chain(suffix).fold(0u8, |a, b| a ^ b)),
         }
     }
 }
@@ -431,6 +463,10 @@ pub struct Field {
     pub at: Option<Amount>,
     /// For text.
     pub encoding: Encoding,
+    /// Consume this field only when at least one masked bit is set in an earlier field.
+    pub condition: Option<(String, u64)>,
+    /// Bits a stored unsigned value may set.
+    pub allowed_bits: Option<u64>,
     pub delta: Delta,
     /// Columns of their own from the integer's bits.
     pub bits: Vec<BitField>,
@@ -473,6 +509,8 @@ pub struct Records {
     pub type_field: Option<String>,
     pub variants: Vec<Variant>,
     pub checksum: Option<Checksum>,
+    pub(crate) definition_lookup: Option<definitions::Lookup>,
+    pub(crate) recover: bool,
     /// A ring buffer: the oldest record's index, from the header.
     pub ring: Option<Amount>,
 }
@@ -712,6 +750,7 @@ pub struct Spec {
     pub magic_offset: u64,
     /// Header fields and the values a file must hold in them to match.
     pub expect: Vec<(String, Expected)>,
+    pub confirm_records: bool,
     pub endian: Endian,
     /// The byte order is the one the magic reads in: as written, little-endian, and
     /// reversed, big-endian.
@@ -727,6 +766,7 @@ pub struct Spec {
     pub capture: Option<Capture>,
     pub files: Option<Files>,
     pub sections: Vec<Section>,
+    pub(crate) definition_tables: Option<definitions::Tables>,
     /// The variant read alone (`--table`), when one is.
     pub variant: Option<String>,
 }
@@ -742,6 +782,7 @@ impl PartialEq for Spec {
             && self.magic == other.magic
             && self.magic_offset == other.magic_offset
             && self.expect == other.expect
+            && self.confirm_records == other.confirm_records
             && self.endian == other.endian
             && self.layout == other.layout
             && self.endian_auto == other.endian_auto
@@ -753,10 +794,13 @@ impl PartialEq for Spec {
             && self.capture == other.capture
             && self.files == other.files
             && self.sections == other.sections
+            && self.definition_tables == other.definition_tables
     }
 }
 
+mod bundle;
 mod command;
+mod definitions;
 pub mod files;
 mod layout;
 mod matching;

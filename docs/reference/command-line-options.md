@@ -23,6 +23,7 @@ Usage: datui [OPTIONS] [PATH]... [COMMAND]
 | `--hive` | Read a glob as one partitioned table, or force partition columns on a directory whose layout does not say so. Ignored for a single file |
 | `--compression <C>` | Compression, when the extension does not say: gzip, zstd, bzip2 or xz |
 | `--dict <FILE>` | A dictionary to decode with, ahead of those on the format search path: QuickFIX XML (.xml) for FIX logs, DBC (.dbc) for CAN logs, or TOML with kind = "fix" or "dbc". Repeatable |
+| `--definition <SET=NAME>` | Prefer a named definition file for a format spec's set. Repeatable |
 | `-f, --follow` | Follow the file as it grows, as tail -f does: a local CSV, TSV, PSV or NDJSON file or Arrow IPC stream, or standard input (-). t pauses and resumes; Esc stops |
 | `--tee <FILE>` | Record standard input to FILE while viewing it. With -, pass it through to standard output, as tee does, while drawing on the terminal |
 | `--tee-raw` | With --tee: write FILE exactly as the bytes arrived. Without it, sizes a stream left blank in its header are filled in when it ends |

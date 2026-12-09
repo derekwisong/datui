@@ -222,6 +222,10 @@ pub(crate) fn expand_home(input: RunInput) -> RunInput {
 /// The command line's flags that set config keys, over the configuration (which
 /// `-c` is already in). The open's own flags go to `OpenOptions`.
 fn apply_args(config: &mut AppConfig, args: &Args) {
+    config
+        .selected_definitions
+        .extend(args.definition.iter().cloned());
+
     if let Some(nf) = args.number_format.as_deref() {
         config.display.number_format = config.display.number_format.with_grouping_override(nf);
     }

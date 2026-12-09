@@ -151,6 +151,11 @@ impl DataTableState {
     /// order, nothing locked): a view saved from here carries nothing and, matching by
     /// schema, would shadow real views.
     pub fn is_at_defaults(&self) -> bool {
+        let hidden = if self.view.base_is_root {
+            self.inspector_fields()
+        } else {
+            &[]
+        };
         self.sampled.is_none()
             && self.view.column_changes.is_empty()
             && self.view.active_query.is_empty()
@@ -165,7 +170,8 @@ impl DataTableState {
                 .view
                 .schema
                 .iter_names()
-                .map(|s| s.as_str()))
+                .map(|s| s.as_str())
+                .filter(|name| !hidden.iter().any(|h| h == name)))
     }
 
     pub fn get_active_query(&self) -> &str {

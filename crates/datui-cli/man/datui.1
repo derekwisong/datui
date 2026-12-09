@@ -38,6 +38,9 @@ Compression, when the extension does not say: gzip, zstd, bzip2 or xz.
 \fB\-\-dict\fR \fIFILE\fR
 A dictionary to decode with, ahead of those on the format search path: QuickFIX XML (.xml) for FIX logs, DBC (.dbc) for CAN logs, or TOML with kind = "fix" or "dbc". Repeatable.
 .TP
+\fB\-\-definition\fR \fISET=NAME\fR
+Prefer a named definition file for a format spec's set. Repeatable.
+.TP
 \fB\-f\fR, \fB\-\-follow\fR
 Follow the file as it grows, as tail \-f does: a local CSV, TSV, PSV or NDJSON file or Arrow IPC stream, or standard input (\-). t pauses and resumes; Esc stops.
 .TP

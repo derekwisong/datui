@@ -2600,8 +2600,10 @@ impl App {
         let cache = CacheManager::new(APP_NAME)
             .unwrap_or_else(|_| CacheManager::with_dir(std::env::temp_dir().join(APP_NAME)));
         let jobs = Jobs::new(events.clone());
-        let formats = Arc::new(crate::formats::Registry::load(
+        let formats = Arc::new(crate::formats::Registry::configured(
             &crate::formats::search_path_for(&app_config),
+            &app_config,
+            [],
         ));
         for error in &formats.errors {
             log::warn!("format spec skipped: {error}");

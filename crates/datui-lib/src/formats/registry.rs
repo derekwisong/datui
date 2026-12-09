@@ -20,6 +20,9 @@ pub struct Registry {
     pub dbc: Vec<DbcFound>,
     /// Spec files that could not be read, each with why.
     pub errors: Vec<SpecError>,
+    definition_sets: BTreeMap<String, crate::config::DefinitionSetConfig>,
+    selected_definitions: BTreeMap<String, String>,
+    definition_errors: Vec<(Spec, SpecError)>,
 }
 
 /// A DBC file found on the search path.
@@ -122,9 +125,38 @@ impl Registry {
     /// file of `kind = "fix"`, or a QuickFIX XML file, is a FIX dictionary; a `.dbc`
     /// file, or a TOML file of `kind = "dbc"`, is a DBC file.
     pub fn load(path: &[PathBuf]) -> Self {
-        let mut registry = Self::default();
+        Self::load_with_definitions(path, BTreeMap::new(), BTreeMap::new())
+    }
+
+    pub(crate) fn configured(
+        path: &[PathBuf],
+        config: &crate::config::AppConfig,
+        selections: impl IntoIterator<Item = (String, String)>,
+    ) -> Self {
+        let mut selected = config.selected_definitions.clone();
+        selected.extend(selections);
+        Self::load_with_definitions(path, config.definition_sets.clone(), selected)
+    }
+
+    fn load_with_definitions(
+        path: &[PathBuf],
+        definition_sets: BTreeMap<String, crate::config::DefinitionSetConfig>,
+        selected_definitions: BTreeMap<String, String>,
+    ) -> Self {
+        let mut registry = Self {
+            definition_sets,
+            selected_definitions,
+            ..Self::default()
+        };
+        let dialect_files: std::collections::HashSet<PathBuf> = registry
+            .definition_sets
+            .values()
+            .flat_map(|set| &set.dialect_files)
+            .map(|p| crate::canonical::canonicalize(p).unwrap_or_else(|_| p.clone()))
+            .collect();
         for entry in path {
             let files: Vec<PathBuf> = if entry.is_dir() {
+                let definitions = super::definitions::manifest_files(entry);
                 let Ok(listing) = std::fs::read_dir(entry) else {
                     continue;
                 };
@@ -133,6 +165,10 @@ impl Registry {
                     .map(|e| e.path())
                     .filter(|p| {
                         p.is_file()
+                            && !definitions.contains(p)
+                            && !dialect_files.contains(
+                                &crate::canonical::canonicalize(p).unwrap_or_else(|_| p.clone()),
+                            )
                             && p.extension().is_some_and(|e| {
                                 e.eq_ignore_ascii_case("toml")
                                     || e.eq_ignore_ascii_case("xml")
@@ -187,13 +223,105 @@ impl Registry {
                     }
                     Ok(None) => {}
                 }
-                match Spec::load(&file) {
-                    Ok(spec) => registry.add(spec, file),
-                    Err(e) => registry.errors.push(e),
-                }
+                registry.add_loaded(Spec::load(&file), file);
             }
         }
+        for (file, text) in bundle::specs() {
+            registry.add_loaded(Spec::from_bytes(text.as_bytes(), &file), file);
+        }
         registry
+    }
+
+    fn add_loaded(&mut self, loaded: Result<Spec, SpecError>, path: PathBuf) {
+        let spec = match loaded {
+            Ok(spec) => spec,
+            Err(error) => {
+                self.errors.push(error);
+                return;
+            }
+        };
+        if let Some(found) = self.specs.iter_mut().find(|f| f.spec.name == spec.name) {
+            found.overrides.push(path);
+            return;
+        }
+        match self.configure_spec(spec.clone(), &path) {
+            Ok(spec) => self.add(spec, path),
+            Err(error) => {
+                self.errors.push(error.clone());
+                self.definition_errors.push((spec, error));
+            }
+        }
+    }
+
+    pub(crate) fn definition_error(&self, matches: impl Fn(&Spec) -> bool) -> Option<String> {
+        self.definition_errors
+            .iter()
+            .find(|(spec, _)| matches(spec))
+            .map(|(_, error)| error.to_string())
+    }
+
+    pub(crate) fn validate_selection_sets(&self, explicit: Option<&Spec>) -> Result<(), String> {
+        let has_set = |spec: &Spec, set: &str| {
+            spec.records
+                .definition_lookup
+                .as_ref()
+                .is_some_and(|lookup| lookup.set == set)
+        };
+        for set in self.selected_definitions.keys() {
+            if !(explicit.is_some_and(|spec| has_set(spec, set))
+                || self.specs.iter().any(|f| has_set(&f.spec, set))
+                || self
+                    .definition_errors
+                    .iter()
+                    .any(|(spec, _)| has_set(spec, set)))
+            {
+                return Err(format!("unknown definition set {set}"));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn load_spec(&self, path: &Path) -> Result<Spec, SpecError> {
+        self.configure_spec(Spec::load(path)?, path)
+    }
+
+    fn configure_spec(&self, mut spec: Spec, path: &Path) -> Result<Spec, SpecError> {
+        let Some(lookup) = &mut spec.records.definition_lookup else {
+            return Ok(spec);
+        };
+        let selected = self
+            .selected_definitions
+            .get(&lookup.set)
+            .map(String::as_str);
+        let local = self
+            .definition_sets
+            .get(&lookup.set)
+            .map_or(&[][..], |set| &set.dialect_files);
+        if selected.is_some() || !local.is_empty() {
+            let dir = path.parent().unwrap_or(Path::new("."));
+            lookup.definitions = Arc::new(
+                definitions::Definitions::load(
+                    &dir.join("definitions.toml"),
+                    &lookup.set,
+                    local,
+                    selected,
+                )
+                .map_err(|message| SpecError {
+                    path: Some(path.to_path_buf()),
+                    line: 0,
+                    column: 0,
+                    message,
+                })?,
+            );
+        }
+        spec.validate_definition_outputs()
+            .map_err(|message| SpecError {
+                path: Some(path.to_path_buf()),
+                line: 0,
+                column: 0,
+                message,
+            })?;
+        Ok(spec)
     }
 
     fn add(&mut self, spec: Spec, file: PathBuf) {
@@ -263,7 +391,12 @@ impl Registry {
                 .into_iter()
                 .next()?
         } else {
-            globbed.into_iter().find(|s| !s.is_delimited())?
+            globbed.into_iter().find(|s| {
+                !s.is_delimited()
+                    && (!s.confirm_records
+                        || spec_head(file, None, s.match_reach())
+                            .is_some_and(|head| s.match_content(&head)))
+            })?
         };
         spec.lists_variants().then_some(spec)
     }
@@ -336,7 +469,7 @@ impl Registry {
             .iter()
             .map(|s| match by {
                 Chosen::Magic => s.match_reach(),
-                _ if s.expect.is_empty() => 0,
+                _ if !s.needs_glob_probe() => 0,
                 _ => s.match_reach(),
             })
             .max()
@@ -351,9 +484,9 @@ impl Registry {
             .filter(|s| {
                 let Some(head) = &head else {
                     // Nothing read: a glob match stands unless it asked about the header.
-                    return by == Chosen::Glob && s.expect.is_empty();
+                    return by == Chosen::Glob && !s.needs_glob_probe();
                 };
-                (by != Chosen::Magic || s.magic_matches(head)) && s.header_matches(head)
+                (by != Chosen::Magic || s.magic_matches(head)) && s.match_content(head)
             })
             .collect();
         (!specs.is_empty()).then_some(Matched { specs, by })

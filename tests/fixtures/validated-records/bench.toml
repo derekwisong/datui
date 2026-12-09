@@ -1,0 +1,20 @@
+name = "bench"
+
+[[messages]]
+id = 1
+name = "Sample"
+base_length = 2
+payload_length = 3
+values = { seed = 7 }
+fields = [
+    { name = "reading", type = "u2le", offset = 0 },
+    { name = "channel", type = "u1", offset = 2 },
+]
+
+[[messages]]
+id = 2
+name = "State"
+base_length = 1
+payload_length = 1
+values = { seed = 9 }
+fields = [{ name = "mode", type = "u1", offset = 0, enum = { 4 = "ready" } }]

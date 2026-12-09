@@ -486,8 +486,14 @@ checksum = { algo = "crc16-ccitt", field = "crc", from = "len", to = "crc" }
 
 A record checksum covers the bytes from the `from` field (default: the record's
 start) up to the `to` field (default: the checksum's own field). `algo` is
-`crc16-ccitt`, `crc16-xmodem`, `crc16-modbus`, `crc16-arc`, `crc32`, `crc32c`,
+`crc16-ccitt`, `crc16-xmodem`, `crc16-modbus`, `crc16-arc`, `crc16-mcrf4xx`,
+`crc32`, `crc32c`,
 `sum8` or `xor8`; a footer checksum takes the same names.
+
+For a row spec with a record checksum, set `confirm = "validated_records"`
+in `[match]` to require a complete record with a passing checksum within
+the first 64 KiB. An explicit `--format` skips this detection test and still
+reports each record's checksum result.
 
 ## Compressed files
 

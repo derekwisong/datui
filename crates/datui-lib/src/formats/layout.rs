@@ -422,6 +422,12 @@ pub trait SpecRecords: crate::formats::pushdown::Windowed + std::fmt::Debug {
     fn collect(&self, rows: usize) -> PolarsResult<DataFrame>;
     /// The bytes the rows are read from, for a reader of the raw bytes.
     fn sources(&self) -> &[Arc<Bytes>];
+    fn inspector_fields(&self) -> &[String] {
+        &[]
+    }
+    fn definition_tables(&self) -> &[String] {
+        &[]
+    }
 }
 
 impl std::fmt::Debug for FixedRecords {

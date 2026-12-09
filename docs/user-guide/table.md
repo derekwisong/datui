@@ -74,7 +74,7 @@ the chosen one in place of the current table, as `--table` would.
 |---|---|---|
 | An Excel workbook | Its worksheets, hidden ones included | The range and size: `A1:C13, 13 × 3` |
 | A SQLite database | Its tables and views | Its kind, its columns, and the rows `ANALYZE` stored |
-| A file a format spec reads as several record types | The whole file, then each type | Its columns |
+| A file a format spec reads as several record types | The whole file or timeline, then each type | Column count or table role |
 | A Hugging Face cache | Its splits | `split` |
 
 The current table is marked `opened`. Type to narrow the list, <kbd>↑</kbd>

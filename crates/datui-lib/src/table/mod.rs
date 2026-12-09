@@ -824,6 +824,7 @@ impl DataTableState {
         self.pushdown = pushdown;
         self.source_hold = hold;
         self.format_read = format_read;
+        self.hide_inspector_fields();
         self.delimited = delimited;
         self.download = download;
         self.converted = converted;
@@ -922,6 +923,23 @@ impl DataTableState {
         self.drop_buffer();
     }
 
+    /// Columns kept in the schema for the row inspector, hidden from the default table view.
+    pub(super) fn inspector_fields(&self) -> &[String] {
+        self.format_read
+            .as_ref()
+            .map_or(&[], |read| read.records.inspector_fields())
+    }
+
+    fn hide_inspector_fields(&mut self) {
+        let hidden = self.inspector_fields().to_vec();
+        if !hidden.is_empty() {
+            self.view
+                .column_order
+                .retain(|column| !hidden.contains(column));
+            self.settle_cursor();
+        }
+    }
+
     /// Forget rows read through the replaced frame so the next collect reads the new one.
     fn drop_buffer(&mut self) {
         self.view.buffered_start_row = 0;
@@ -989,6 +1007,7 @@ impl DataTableState {
     fn reset_lf_to_original(&mut self) {
         self.install_base(self.original_lf.clone(), self.original_without_drift());
         self.view.base_is_root = true;
+        self.hide_inspector_fields();
         self.view.base_steps = Vec::new();
         self.view.reshape_steps = None;
         self.view.lineage = None;

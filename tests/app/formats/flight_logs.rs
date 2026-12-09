@@ -231,3 +231,387 @@ fn the_home_screen_lists_an_opened_log() {
     let row = datui::home::discover::table_row(&ulg.join("sensor_accel.0")).unwrap();
     assert_eq!(row.columns.first().map(String::as_str), Some("timestamp"));
 }
+
+#[test]
+fn mavlink_tlog_opens_timeline_recovers_and_switches_to_typed_tables() {
+    let tlog = PathBuf::from("tests/fixtures/mavlink/sample.tlog");
+    let (app, _rx) = open_with(tlog.clone(), OpenOptions::default());
+    assert_eq!(app.error_message(), None);
+
+    let state = app.data_table_state.as_ref().unwrap();
+    assert!(state.is_at_defaults());
+    assert_eq!(
+        state.headers(),
+        [
+            "log_time",
+            "sys",
+            "comp",
+            "seq",
+            "msg_id",
+            "message",
+            "checksum_ok",
+            "signature_present",
+        ]
+    );
+
+    let notes: Vec<String> = state.notes().iter().map(|n| n.summary.clone()).collect();
+    for expected in [
+        "unsupported bits",
+        "24 skipped bytes",
+        "failed checksums",
+        "unknown definitions",
+        "truncated records",
+    ] {
+        assert!(
+            notes.iter().any(|n| n.contains(expected)),
+            "expected {expected:?} in {notes:?}"
+        );
+    }
+
+    let timeline = state.format_read().unwrap().records.collect(6).unwrap();
+    assert_eq!(timeline.height(), 6);
+    let msgs: Vec<_> = (0..6)
+        .map(|i| timeline.column("message").unwrap().str().unwrap().get(i))
+        .collect();
+    assert_eq!(
+        msgs,
+        [
+            Some("HEARTBEAT"),
+            Some("HEARTBEAT"),
+            Some("ATTITUDE"),
+            Some("STATUSTEXT"),
+            Some("HEARTBEAT"),
+            None,
+        ]
+    );
+    let crc_ok: Vec<_> = (0..6)
+        .map(|i| {
+            timeline
+                .column("checksum_ok")
+                .unwrap()
+                .bool()
+                .unwrap()
+                .get(i)
+        })
+        .collect();
+    assert_eq!(
+        crc_ok,
+        [
+            Some(true),
+            Some(true),
+            Some(true),
+            Some(true),
+            Some(false),
+            None,
+        ]
+    );
+    let signed: Vec<_> = (0..6)
+        .map(|i| {
+            timeline
+                .column("signature_present")
+                .unwrap()
+                .bool()
+                .unwrap()
+                .get(i)
+        })
+        .collect();
+    assert_eq!(
+        signed,
+        [
+            Some(false),
+            Some(false),
+            Some(true),
+            Some(false),
+            Some(false),
+            Some(false),
+        ]
+    );
+    // Raw payload retains all transmitted bytes, including extra extension bytes.
+    assert_eq!(
+        timeline
+            .column("payload")
+            .unwrap()
+            .binary()
+            .unwrap()
+            .get(3)
+            .unwrap()
+            .len(),
+        56
+    );
+    assert_eq!(
+        state.format_read().unwrap().records.definition_tables(),
+        ["Messages", "HEARTBEAT", "ATTITUDE", "STATUSTEXT"]
+    );
+
+    // Typed HEARTBEAT table: excludes the bad-CRC row; zero-pads v2 trailing bytes.
+    let (hb_app, _rx) = open_with(tlog.clone(), table("HEARTBEAT"));
+    assert_eq!(hb_app.error_message(), None);
+    let hb = frame(&hb_app);
+    assert_eq!(hb.height(), 2);
+    assert_eq!(hb.column("sys").unwrap().u8().unwrap().get(0), Some(1));
+    assert_eq!(hb.column("sys").unwrap().u8().unwrap().get(1), Some(2));
+    assert_eq!(
+        hb.column("custom_mode").unwrap().u32().unwrap().get(1),
+        Some(7)
+    );
+    assert_eq!(
+        hb.column("type").unwrap().str().unwrap().get(0),
+        Some("MAV_TYPE_QUADROTOR")
+    );
+    assert_eq!(
+        hb.column("type").unwrap().str().unwrap().get(1),
+        Some("MAV_TYPE_FIXED_WING")
+    );
+    assert_eq!(
+        hb.column("mavlink_version").unwrap().u8().unwrap().get(1),
+        Some(0)
+    );
+    assert_eq!(
+        hb.column("system_status").unwrap().str().unwrap().get(1),
+        Some("MAV_STATE_UNINIT")
+    );
+
+    // Typed ATTITUDE table (signed frame + zero-padded rates).
+    let (att_app, _rx) = open_with(tlog.clone(), table("ATTITUDE"));
+    assert_eq!(att_app.error_message(), None);
+    let att = frame(&att_app);
+    assert_eq!(att.height(), 1);
+    assert_eq!(att.column("roll").unwrap().f32().unwrap().get(0), Some(0.5));
+    assert_eq!(
+        att.column("pitch").unwrap().f32().unwrap().get(0),
+        Some(-0.25)
+    );
+    assert_eq!(
+        att.column("rollspeed").unwrap().f32().unwrap().get(0),
+        Some(0.0)
+    );
+
+    // Typed STATUSTEXT table (UTF-8 trimmed string + extension fields).
+    let (st_app, _rx) = open_with(tlog, table("STATUSTEXT"));
+    assert_eq!(st_app.error_message(), None);
+    let st = frame(&st_app);
+    assert_eq!(st.height(), 1);
+    assert_eq!(st.column("text").unwrap().str().unwrap().get(0), Some("OK"));
+    assert_eq!(st.column("id").unwrap().u16().unwrap().get(0), Some(42));
+    assert_eq!(
+        st.column("chunk_seq").unwrap().u8().unwrap().get(0),
+        Some(1)
+    );
+}
+
+#[test]
+fn mavlink_tlog_detection_explicit_open_and_dialect_selection() {
+    use datui::config::{AppConfig, DefinitionSetConfig};
+    use datui::formats::Registry;
+
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::load(&[]);
+
+    // Unrelated file with .tlog extension must not match mavlink.tlog.
+    let junk = dir.path().join("unrelated.tlog");
+    let junk_bytes = b"not a mavlink telemetry log at all\n";
+    std::fs::write(&junk, junk_bytes).unwrap();
+    assert!(
+        registry
+            .matching(&junk, false, |_| Some(junk_bytes.to_vec()))
+            .is_none()
+    );
+
+    // Unknown-ID-only .tlog fails auto-detect, but opens via explicit --format mavlink.tlog.
+    let unknown_only = dir.path().join("unknown_only.tlog");
+    let sample_bytes = std::fs::read("tests/fixtures/mavlink/sample.tlog").unwrap();
+    // Slice out just row 5 (the unknown ID 99999 packet at bytes 225..248).
+    std::fs::write(&unknown_only, &sample_bytes[225..248]).unwrap();
+    assert!(
+        registry
+            .matching(&unknown_only, false, |_| {
+                Some(sample_bytes[225..248].to_vec())
+            })
+            .is_none()
+    );
+    let (explicit_app, _rx) = open_with(
+        unknown_only,
+        OpenOptions {
+            spec_name: Some("mavlink.tlog".to_owned()),
+            ..OpenOptions::default()
+        },
+    );
+    assert_eq!(explicit_app.error_message(), None);
+    let df = frame(&explicit_app);
+    assert_eq!(df.height(), 1);
+    assert_eq!(
+        df.column("msg_id").unwrap().u64().unwrap().get(0),
+        Some(99999)
+    );
+    assert_eq!(df.column("message").unwrap().str().unwrap().get(0), None);
+    assert_eq!(
+        df.column("checksum_ok").unwrap().bool().unwrap().get(0),
+        None
+    );
+
+    // Reopen sample.tlog with custom_dialect.toml selected for the `mavlink` set.
+    let tlog = PathBuf::from("tests/fixtures/mavlink/sample.tlog");
+    let mut config = AppConfig::default();
+    config.definition_sets.insert(
+        "mavlink".into(),
+        DefinitionSetConfig {
+            dialect_files: vec![PathBuf::from("tests/fixtures/mavlink/custom_dialect.toml")],
+        },
+    );
+    config
+        .selected_definitions
+        .insert("mavlink".into(), "custom_dialect".into());
+
+    let (tx, rx) = mpsc::channel();
+    let mut app = App::new_with_config(
+        tx,
+        common::test_runtime(),
+        datui::Theme::from_config(&datui::config::ThemeConfig::default()).unwrap(),
+        config,
+    );
+    pump_open_until_loaded(&mut app, &rx, vec![tlog.clone()], OpenOptions::default());
+    assert_eq!(app.error_message(), None);
+    let state = app.data_table_state.as_ref().unwrap();
+    let notes: Vec<String> = state.notes().iter().map(|n| n.summary.clone()).collect();
+    assert!(
+        !notes.iter().any(|n| n.contains("unknown definitions")),
+        "{notes:?}"
+    );
+    assert!(
+        state
+            .format_read()
+            .unwrap()
+            .records
+            .definition_tables()
+            .contains(&"BENCH_TELEM".to_owned())
+    );
+    let timeline = state.format_read().unwrap().records.collect(6).unwrap();
+    assert_eq!(
+        timeline.column("message").unwrap().str().unwrap().get(5),
+        Some("BENCH_TELEM")
+    );
+    assert_eq!(
+        timeline
+            .column("checksum_ok")
+            .unwrap()
+            .bool()
+            .unwrap()
+            .get(5),
+        Some(true)
+    );
+
+    // Open the typed BENCH_TELEM table under the same config.
+    let (tx, rx) = mpsc::channel();
+    let mut typed_config = AppConfig::default();
+    typed_config.definition_sets.insert(
+        "mavlink".into(),
+        DefinitionSetConfig {
+            dialect_files: vec![PathBuf::from("tests/fixtures/mavlink/custom_dialect.toml")],
+        },
+    );
+    typed_config
+        .selected_definitions
+        .insert("mavlink".into(), "custom_dialect".into());
+    let mut typed_app = App::new_with_config(
+        tx,
+        common::test_runtime(),
+        datui::Theme::from_config(&datui::config::ThemeConfig::default()).unwrap(),
+        typed_config,
+    );
+    pump_open_until_loaded(&mut typed_app, &rx, vec![tlog], table("BENCH_TELEM"));
+    assert_eq!(typed_app.error_message(), None);
+    let bench = frame(&typed_app);
+    assert_eq!(bench.height(), 1);
+    assert_eq!(
+        bench.column("reading").unwrap().u16().unwrap().get(0),
+        Some(0x1234)
+    );
+    assert_eq!(
+        bench.column("status").unwrap().str().unwrap().get(0),
+        Some("OK")
+    );
+}
+
+#[test]
+fn mavlink_spec_runs_identically_through_custom_spec_route_and_reports_conflicts() {
+    use datui::formats::Registry;
+
+    let dir = tempfile::tempdir().unwrap();
+    let spec_src =
+        std::fs::read_to_string("crates/datui-lib/assets/format-specs/mavlink/mavlink.spec.toml")
+            .unwrap()
+            .replace("name = \"mavlink.tlog\"", "name = \"custom.telemetry\"")
+            .replace("glob = \"*.tlog\"", "glob = \"*.ctlog\"")
+            .replace(
+                "definition_set = \"mavlink\"",
+                "definition_set = \"custom_set\"",
+            );
+    std::fs::write(dir.path().join("custom.spec.toml"), spec_src).unwrap();
+    std::fs::copy(
+        "crates/datui-lib/assets/format-specs/mavlink/ardupilotmega.toml",
+        dir.path().join("ardupilotmega.toml"),
+    )
+    .unwrap();
+    // Add a conflicting definition for ID 30 (ATTITUDE) in a second default dialect.
+    std::fs::write(
+        dir.path().join("conflict.toml"),
+        r#"
+name = "conflict"
+[[messages]]
+id = 30
+name = "ALT_ATTITUDE"
+base_length = 4
+payload_length = 4
+values = { crc_extra = 1 }
+fields = [{ name = "raw", type = "u4le", offset = 0 }]
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("definitions.toml"),
+        r#"
+[definition_sets.custom_set]
+defaults = ["ardupilotmega", "conflict"]
+files = { ardupilotmega = "ardupilotmega.toml", conflict = "conflict.toml" }
+"#,
+    )
+    .unwrap();
+
+    let ctlog = dir.path().join("run.ctlog");
+    std::fs::copy("tests/fixtures/mavlink/sample.tlog", &ctlog).unwrap();
+
+    let (tx, rx) = mpsc::channel();
+    let mut app = App::new(tx, common::test_runtime());
+    let formats = Registry::load(&[dir.path().to_path_buf()]);
+    assert!(formats.errors.is_empty(), "{:?}", formats.errors);
+    app.set_formats(formats);
+    pump_open_until_loaded(&mut app, &rx, vec![ctlog], OpenOptions::default());
+    assert_eq!(app.error_message(), None);
+
+    let state = app.data_table_state.as_ref().unwrap();
+    let timeline = state.format_read().unwrap().records.collect(6).unwrap();
+    assert_eq!(timeline.height(), 6);
+    // Row 2 (ID 30) is ambiguous between ardupilotmega and conflict -> raw & unverified.
+    assert_eq!(
+        timeline.column("message").unwrap().str().unwrap().get(2),
+        None
+    );
+    assert_eq!(
+        timeline
+            .column("checksum_ok")
+            .unwrap()
+            .bool()
+            .unwrap()
+            .get(2),
+        None
+    );
+    let notes: Vec<String> = state.notes().iter().map(|n| n.summary.clone()).collect();
+    assert!(
+        notes.iter().any(|n| n.contains("ambiguous definitions")),
+        "{notes:?}"
+    );
+    assert_eq!(
+        state.format_read().unwrap().records.definition_tables(),
+        ["Messages", "HEARTBEAT", "STATUSTEXT"]
+    );
+}

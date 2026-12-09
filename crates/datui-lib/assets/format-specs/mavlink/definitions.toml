@@ -1,0 +1,6 @@
+[definition_sets.mavlink]
+defaults = ["ardupilotmega"]
+
+[definition_sets.mavlink.files]
+common = "common.toml"
+ardupilotmega = "ardupilotmega.toml"

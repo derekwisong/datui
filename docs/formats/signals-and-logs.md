@@ -11,6 +11,7 @@ and the systemd journal.
 | [VCD](#vcd) | `.vcd` | converted to Arrow | | VCD |
 | [NMEA, GPX](#gps-logs) | `.nmea`, `.gpx` | converted to Arrow | NMEA: `fixes`, `GGA`, `RMC`, `VTG`, `GSA`, `GSV`, `GLL`, `ZDA`, `sentences` | GPS |
 | [ULog, DataFlash](#flight-logs) | `.ulg`; DataFlash by content | lazy | a topic, a message type | ULog, DataFlash |
+| [MAVLink](#mavlink-telemetry) | `.tlog` | lazy | `Messages`, a message type | |
 | [candump](#can-logs) | by content | lazy | `frames`, `signals`, a message | CAN |
 | [FIX](#fix-logs) | by content | converted to Arrow | | FIX |
 | [SDF](#sdf) | `.sdf`, `.sd` | converted to Arrow | | SDF |
@@ -363,6 +364,35 @@ reading the log again.
 - ULog appended data (written after a crash) is read with the rest.
 - At most 67,108,864 messages are indexed in one log (`indexed_records` in
   `[limits]`); the Notes tab counts the rest.
+
+### MAVLink telemetry
+
+Replace `<LOG>` with a MAVLink `.tlog` file, `<MSG>` with a message type such as `HEARTBEAT`, and `<DIALECT>` with a dialect name:
+
+```bash,template
+datui <LOG>.tlog
+datui <LOG>.tlog --table <MSG>
+datui --format mavlink.tlog <LOG>.tlog
+datui --definition mavlink=<DIALECT> <LOG>.tlog
+datui formats check mavlink.tlog <LOG>.tlog
+```
+
+MAVLink `.tlog` support ships as a bundled [format spec](format-specs.md) (`mavlink.tlog`). Opening a `.tlog` file validates records with CRC-16/MCRF4XX, recovers across damaged stretches, and opens the `Messages` timeline directly. Press <kbd>T</kbd> or pass `--table` to switch to a typed table for any validated message type.
+
+| MAVLink (`.tlog`) | |
+|---|---|
+| `Messages` | One row per packet: `log_time` (Unix time in microseconds), `sys`, `comp`, `seq`, `msg_id`, `message`, `checksum_ok`, and `signature_present`. Raw `payload` bytes stay available in the inspector |
+| Typed message tables | Named for the message (`HEARTBEAT`, `ATTITUDE`, `STATUSTEXT`, ...). Carries `log_time`, `sys`, and `comp` ahead of the decoded payload fields; includes only rows that pass both checksum and payload layout checks |
+| Dialects | Bundled with `ardupilotmega` active by default (including `common`); pass `--definition mavlink=common` for `common` alone |
+| Notes tab | Counts skipped bytes and damaged offsets, unsupported MAVLink 2 incompatibility flags, failed checksums, incompatible payload lengths, unknown or ambiguous IDs, and truncated trailing bytes |
+
+- `.tlog` files are confirmed by content within the first 64 KiB, so unrelated `.tlog` files are not misdetected. Use `--format mavlink.tlog` to open logs containing only unknown message IDs.
+- To register a custom TOML dialect without rebuilding, add its path under `[definition_sets.mavlink]` in `config.toml` (`dialect_files = ["path/to/custom.toml"]`) and select it with `--definition mavlink=custom`.
+- To convert an upstream MAVLink XML dialect into datui's TOML format outside log opening, replace `<DIALECT_XML>` and `<OUT_TOML>` with paths:
+
+```bash,template
+python3 scripts/dev/mavlink_xml_to_toml.py <DIALECT_XML> -o <OUT_TOML>
+```
 
 ## CAN logs
 

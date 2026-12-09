@@ -429,7 +429,8 @@ fn the_search_path_keeps_the_first_of_each_name() {
     std::fs::write(b.path().join("notes.txt"), "not a spec").unwrap();
     let path = vec![a.path().to_path_buf(), b.path().to_path_buf()];
     let registry = Registry::load(&path);
-    assert_eq!(registry.specs.len(), 1);
+    let bundled = Registry::load(&[]).specs.len();
+    assert_eq!(registry.specs.len(), 1 + bundled);
     assert_eq!(registry.specs[0].spec.globs, ["*.l2"]);
     assert_eq!(registry.specs[0].overrides, [b.path().join("l2.toml")]);
     assert_eq!(registry.errors.len(), 1);
@@ -852,7 +853,8 @@ fn dbc_files_on_the_search_path() {
     std::fs::write(dir.path().join("bad.dbc"), "BO_ 1 A: 8 X\n SG_ nope\n").unwrap();
     let path = vec![dir.path().to_path_buf()];
     let registry = Registry::load(&path);
-    assert_eq!(registry.specs.len(), 1);
+    let bundled = Registry::load(&[]).specs.len();
+    assert_eq!(registry.specs.len(), 1 + bundled);
     let names: Vec<(&str, Option<&str>)> = registry
         .dbc
         .iter()
@@ -938,7 +940,8 @@ fn fix_dictionaries_on_the_search_path() {
     .unwrap();
     let path = vec![dir.path().to_path_buf()];
     let registry = Registry::load(&path);
-    assert_eq!(registry.specs.len(), 1);
+    let bundled = Registry::load(&[]).specs.len();
+    assert_eq!(registry.specs.len(), 1 + bundled);
     let names: Vec<&str> = registry.fix.iter().map(|f| f.dict.name.as_str()).collect();
     assert_eq!(names, ["FIX44-custom", "acme.fix.broker-x"]);
     assert_eq!(registry.errors.len(), 1, "{:?}", registry.errors);

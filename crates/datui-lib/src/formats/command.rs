@@ -390,6 +390,8 @@ pub(crate) fn check(
         )
     } else if let Some(spec) = registry.get(named) {
         spec.clone()
+    } else if let Some(error) = registry.definition_error(|spec| spec.name == named) {
+        return Err(format!("error: {error}\n"));
     } else {
         let mut said = format!("error: no spec file or format named {named}\n");
         if let Some(e) = registry.errors.iter().find(|e| {
@@ -401,7 +403,9 @@ pub(crate) fn check(
         }
         return Err(said);
     };
-    registry.validate_selection_sets(Some(&spec))?;
+    registry
+        .validate_selection_sets(Some(&spec))
+        .map_err(|e| format!("error: {e}\n"))?;
 
     let mut out = format!("{}: ok\n", spec.name);
     if let Some(from) = &spec.path {

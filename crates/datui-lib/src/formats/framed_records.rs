@@ -1139,7 +1139,7 @@ impl<'a> Walker<'a> {
     ) -> Result<(), Stop> {
         for f in fields {
             if let Some((slot, mask)) = f.condition
-                && self.frame.ints[slot].is_some_and(|bits| bits & i128::from(mask) == 0)
+                && !self.frame.ints[slot].is_some_and(|bits| bits & i128::from(mask) != 0)
             {
                 if let Some(out) = out.as_deref_mut() {
                     null_outs(f, out);
@@ -2483,7 +2483,8 @@ impl FramedRecords {
                 match walker.record(chunk_bytes, &mut cursor.pos, cursor.end, None, None) {
                     Ok(got @ (Got::Row | Got::Skipped)) => {
                         if let Some((offset, reason)) = walker.recovered.take() {
-                            recovery_bytes += walker.record_start - offset;
+                            recovery_bytes = recovery_bytes
+                                .saturating_add(walker.record_start.saturating_sub(offset));
                             if let Stop::Unsupported { field, offset } = &reason {
                                 unsupported.add(*offset, || field.clone());
                             }

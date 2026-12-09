@@ -4,10 +4,52 @@ use super::{Endian, Type, parse_type};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashSet};
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 const MAX_DEFINITION_BYTES: u64 = 16 << 20;
+const MAX_TOTAL_DEFINITION_BYTES: u64 = 64 << 20;
+const MAX_DEFINITION_FILES: usize = 256;
 const MAX_PAYLOAD: usize = u16::MAX as usize;
+
+fn valid_name(name: &str) -> bool {
+    !name.trim().is_empty() && !name.chars().any(char::is_control)
+}
+
+fn resolve_manifest_path(dir: &Path, relative: &Path) -> Result<PathBuf, String> {
+    let mut has_normal = false;
+    for component in relative.components() {
+        match component {
+            Component::Normal(_) => has_normal = true,
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(format!(
+                    "{}: definition path must stay within the manifest directory",
+                    relative.display()
+                ));
+            }
+        }
+    }
+    if !has_normal {
+        return Err(format!(
+            "{}: definition path must name a file",
+            relative.display()
+        ));
+    }
+    let joined = dir.join(relative);
+    if super::bundle::text(&joined).is_none() {
+        let base = crate::canonical::canonicalize(dir)
+            .map_err(|error| format!("{}: {error}", dir.display()))?;
+        let target = crate::canonical::canonicalize(&joined)
+            .map_err(|error| format!("{}: {error}", joined.display()))?;
+        if !target.starts_with(&base) {
+            return Err(format!(
+                "{}: definition path escapes the manifest directory",
+                relative.display()
+            ));
+        }
+    }
+    Ok(joined)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Length {
@@ -100,7 +142,7 @@ impl PayloadField {
 
 impl Definition {
     fn validate(&mut self) -> Result<(), String> {
-        if self.name.trim().is_empty()
+        if !valid_name(&self.name)
             || self.base_length > self.payload_length
             || self.payload_length > MAX_PAYLOAD
         {
@@ -120,10 +162,18 @@ impl Definition {
                 end <= self.payload_length
                     && (field.offset >= self.base_length || end <= self.base_length)
             });
-            if field.name.trim().is_empty()
+            if !valid_name(&field.name)
                 || !names.insert(&field.name)
                 || field.offset < previous_end
                 || (!field.labels.is_empty() && !ty.is_integer())
+                || field
+                    .labels
+                    .values()
+                    .any(|label| label.chars().any(char::is_control))
+                || field
+                    .unit
+                    .as_deref()
+                    .is_some_and(|unit| unit.chars().any(char::is_control))
                 || end.is_none()
             {
                 return Err(format!("{}: invalid field {}", self.name, field.name));
@@ -143,33 +193,50 @@ pub(crate) enum Entry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Definitions(pub BTreeMap<u64, Entry>);
 
-fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
-    let load = || -> Result<T, String> {
+fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<(T, u64), String> {
+    let load = || -> Result<(T, u64), String> {
         if let Some(text) = super::bundle::text(path) {
             let text = text?;
-            if text.len() as u64 > MAX_DEFINITION_BYTES {
+            let len = text.len() as u64;
+            if len > MAX_DEFINITION_BYTES {
                 return Err(format!("file exceeds {MAX_DEFINITION_BYTES} bytes"));
             }
-            return toml::from_str(text).map_err(|error| error.to_string());
+            return toml::from_str(text)
+                .map(|parsed| (parsed, len))
+                .map_err(|error| error.to_string());
+        }
+        let meta = std::fs::metadata(path).map_err(|error| error.to_string())?;
+        if !meta.is_file() {
+            return Err("expected a regular file".to_owned());
         }
         let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
         let mut text = String::new();
         file.take(MAX_DEFINITION_BYTES + 1)
             .read_to_string(&mut text)
             .map_err(|error| error.to_string())?;
-        if text.len() as u64 > MAX_DEFINITION_BYTES {
+        let len = text.len() as u64;
+        if len > MAX_DEFINITION_BYTES {
             return Err(format!("file exceeds {MAX_DEFINITION_BYTES} bytes"));
         }
-        toml::from_str(&text).map_err(|error| error.to_string())
+        toml::from_str(&text)
+            .map(|parsed| (parsed, len))
+            .map_err(|error| error.to_string())
     };
     load().map_err(|error| format!("{}: {error}", path.display()))
 }
 
-fn read_definitions(path: &Path) -> Result<DefinitionFile, String> {
-    let mut file: DefinitionFile = read(path)?;
+fn read_definitions(path: &Path, total_bytes: &mut u64) -> Result<DefinitionFile, String> {
+    let (mut file, len): (DefinitionFile, u64) = read(path)?;
+    *total_bytes = total_bytes.saturating_add(len);
+    if *total_bytes > MAX_TOTAL_DEFINITION_BYTES {
+        return Err(format!(
+            "{}: definition files exceed {MAX_TOTAL_DEFINITION_BYTES} bytes total",
+            path.display()
+        ));
+    }
     let mut ids = HashSet::new();
-    if file.name.trim().is_empty() {
-        return Err(format!("{}: empty definition file name", path.display()));
+    if !valid_name(&file.name) {
+        return Err(format!("{}: invalid definition file name", path.display()));
     }
     for definition in &mut file.messages {
         if !ids.insert(definition.id) {
@@ -193,12 +260,12 @@ pub(super) fn manifest_files(dir: &Path) -> HashSet<PathBuf> {
         return HashSet::new();
     }
     let mut paths = read::<Manifest>(&manifest)
-        .map(|manifest| {
+        .map(|(manifest, _)| {
             manifest
                 .definition_sets
                 .into_values()
                 .flat_map(|set| set.files.into_values())
-                .map(|path| dir.join(path))
+                .filter_map(|path| resolve_manifest_path(dir, &path).ok())
                 .collect::<HashSet<_>>()
         })
         .unwrap_or_default();
@@ -213,16 +280,28 @@ impl Definitions {
         local_files: &[PathBuf],
         selected: Option<&str>,
     ) -> Result<Self, String> {
-        let mut parsed: Manifest = read(manifest)?;
+        let (mut parsed, mut total_bytes): (Manifest, u64) = read(manifest)?;
         let set = parsed
             .definition_sets
             .remove(set)
             .ok_or_else(|| format!("{}: unknown definition set {set}", manifest.display()))?;
+        if set.files.len().saturating_add(local_files.len()) > MAX_DEFINITION_FILES {
+            return Err(format!(
+                "{}: definition set exceeds {MAX_DEFINITION_FILES} files",
+                manifest.display()
+            ));
+        }
         let dir = manifest.parent().unwrap_or(Path::new("."));
         let mut files = BTreeMap::new();
         for (name, path) in set.files {
-            let path = dir.join(path);
-            let file = read_definitions(&path)?;
+            if !valid_name(&name) {
+                return Err(format!(
+                    "{}: invalid definition file key {name}",
+                    manifest.display()
+                ));
+            }
+            let path = resolve_manifest_path(dir, &path)?;
+            let file = read_definitions(&path, &mut total_bytes)?;
             if file.name != name {
                 return Err(format!(
                     "{}: manifest names {name}, file names {}",
@@ -233,7 +312,7 @@ impl Definitions {
             files.insert(name, (path, file.messages));
         }
         for path in local_files {
-            let file = read_definitions(path)?;
+            let file = read_definitions(path, &mut total_bytes)?;
             if let Some((previous, _)) = files.get(&file.name) {
                 return Err(format!(
                     "duplicate definition file name {} in {} and {}",

@@ -148,6 +148,12 @@ impl Registry {
             selected_definitions,
             ..Self::default()
         };
+        let dialect_files: std::collections::HashSet<PathBuf> = registry
+            .definition_sets
+            .values()
+            .flat_map(|set| &set.dialect_files)
+            .map(|p| crate::canonical::canonicalize(p).unwrap_or_else(|_| p.clone()))
+            .collect();
         for entry in path {
             let files: Vec<PathBuf> = if entry.is_dir() {
                 let definitions = super::definitions::manifest_files(entry);
@@ -160,6 +166,9 @@ impl Registry {
                     .filter(|p| {
                         p.is_file()
                             && !definitions.contains(p)
+                            && !dialect_files.contains(
+                                &crate::canonical::canonicalize(p).unwrap_or_else(|_| p.clone()),
+                            )
                             && p.extension().is_some_and(|e| {
                                 e.eq_ignore_ascii_case("toml")
                                     || e.eq_ignore_ascii_case("xml")
@@ -231,6 +240,10 @@ impl Registry {
                 return;
             }
         };
+        if let Some(found) = self.specs.iter_mut().find(|f| f.spec.name == spec.name) {
+            found.overrides.push(path);
+            return;
+        }
         match self.configure_spec(spec.clone(), &path) {
             Ok(spec) => self.add(spec, path),
             Err(error) => {

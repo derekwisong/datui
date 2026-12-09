@@ -1075,3 +1075,220 @@ fields = [{ name = "value", type = "u1", offset = 0 }]
     assert_eq!(cell(&frame, "reading", 1), "Vendor");
     assert_eq!(cell(&frame, "checksum_ok", 1), "true");
 }
+
+#[test]
+fn definition_manifests_reject_path_traversal_and_control_characters() {
+    use crate::formats::definitions::Definitions;
+
+    let root = tempfile::tempdir().unwrap();
+    let outside = root.path().join("outside.toml");
+    std::fs::write(
+        &outside,
+        r#"
+name = "outside"
+[[messages]]
+id = 1
+name = "Leaked"
+base_length = 1
+payload_length = 1
+fields = [{ name = "value", type = "u1", offset = 0 }]
+"#,
+    )
+    .unwrap();
+
+    let bundle = root.path().join("bundle");
+    std::fs::create_dir(&bundle).unwrap();
+    let manifest = bundle.join("definitions.toml");
+
+    // Parent directory traversal.
+    std::fs::write(
+        &manifest,
+        r#"
+[definition_sets.s]
+defaults = ["outside"]
+files = { outside = "../outside.toml" }
+"#,
+    )
+    .unwrap();
+    let err = Definitions::load(&manifest, "s", &[], None).unwrap_err();
+    assert!(err.contains("manifest directory"), "{err}");
+
+    // Absolute path.
+    std::fs::write(
+        &manifest,
+        format!(
+            "[definition_sets.s]\ndefaults = [\"outside\"]\nfiles = {{ outside = {:?} }}\n",
+            outside.display().to_string()
+        ),
+    )
+    .unwrap();
+    let err = Definitions::load(&manifest, "s", &[], None).unwrap_err();
+    assert!(err.contains("manifest directory"), "{err}");
+
+    // Symlink escaping the manifest directory.
+    #[cfg(unix)]
+    {
+        let link = bundle.join("linked.toml");
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        std::fs::write(
+            &manifest,
+            r#"
+[definition_sets.s]
+defaults = ["outside"]
+files = { outside = "linked.toml" }
+"#,
+        )
+        .unwrap();
+        let err = Definitions::load(&manifest, "s", &[], None).unwrap_err();
+        assert!(err.contains("escapes the manifest directory"), "{err}");
+    }
+
+    // Control characters in definition, field, or enum label names.
+    for (label, bad_toml) in [
+        (
+            "message name",
+            "name = \"clean\"\n[[messages]]\nid = 1\nname = \"Bad\\u001b[31m\"\nbase_length = 1\npayload_length = 1\nfields = [{ name = \"v\", type = \"u1\", offset = 0 }]\n",
+        ),
+        (
+            "field name",
+            "name = \"clean\"\n[[messages]]\nid = 1\nname = \"Ok\"\nbase_length = 1\npayload_length = 1\nfields = [{ name = \"v\\n\", type = \"u1\", offset = 0 }]\n",
+        ),
+        (
+            "enum label",
+            "name = \"clean\"\n[[messages]]\nid = 1\nname = \"Ok\"\nbase_length = 1\npayload_length = 1\nfields = [{ name = \"v\", type = \"u1\", offset = 0, enum = { 1 = \"x\\u001b\" } }]\n",
+        ),
+        (
+            "file name",
+            "name = \"bad\\rname\"\n[[messages]]\nid = 1\nname = \"Ok\"\nbase_length = 1\npayload_length = 1\nfields = [{ name = \"v\", type = \"u1\", offset = 0 }]\n",
+        ),
+    ] {
+        let def_path = bundle.join("clean.toml");
+        std::fs::write(&def_path, bad_toml).unwrap();
+        std::fs::write(
+            &manifest,
+            r#"
+[definition_sets.s]
+defaults = ["clean"]
+files = { clean = "clean.toml" }
+"#,
+        )
+        .unwrap();
+        assert!(
+            Definitions::load(&manifest, "s", &[], None).is_err(),
+            "expected {label} with control character to be rejected"
+        );
+    }
+}
+
+#[test]
+fn registry_skips_local_dialect_files_shadowed_specs_and_formats_check_errors() {
+    use crate::config::{AppConfig, DefinitionSetConfig};
+
+    let dir = tempfile::tempdir().unwrap();
+    let primary = dir.path().join("primary");
+    let shadowed = dir.path().join("shadowed");
+    std::fs::create_dir(&primary).unwrap();
+    std::fs::create_dir(&shadowed).unwrap();
+
+    let spec_text = r#"
+name = "fixture.shadow"
+[records]
+framing = "variant"
+type = { field = "kind", type = "u1" }
+checksum = { algo = "sum8", field = "crc", from = "id" }
+[records.lookup]
+definition_set = "shadow_set"
+key = { a = "id" }
+length = { a = "base_exact" }
+payload = "payload"
+output_key = "msg_id"
+output_name = "msg"
+[[variants]]
+name = "a"
+when = 1
+fields = [
+    { name = "id", type = "u1" },
+    { name = "payload", type = "bytes", size = 1 },
+    { name = "crc", type = "u1" },
+]
+"#;
+    let def_text = |name: &str| {
+        format!(
+            "name = \"{name}\"\n[[messages]]\nid = 1\nname = \"M\"\nbase_length = 1\npayload_length = 1\nfields = [{{ name = \"v\", type = \"u1\", offset = 0 }}]\n"
+        )
+    };
+
+    // Primary has `base` and `extra`; shadowed has only `base`.
+    std::fs::write(primary.join("spec.toml"), spec_text).unwrap();
+    std::fs::write(
+        primary.join("definitions.toml"),
+        "[definition_sets.shadow_set]\ndefaults = [\"base\"]\nfiles = { base = \"base.toml\", extra = \"extra.toml\" }\n",
+    )
+    .unwrap();
+    std::fs::write(primary.join("base.toml"), def_text("base")).unwrap();
+    std::fs::write(primary.join("extra.toml"), def_text("extra")).unwrap();
+
+    // Local dialect file placed directly inside the primary search directory.
+    let local = primary.join("local_dialect.toml");
+    std::fs::write(&local, def_text("local_dialect")).unwrap();
+
+    std::fs::write(shadowed.join("spec.toml"), spec_text).unwrap();
+    std::fs::write(
+        shadowed.join("definitions.toml"),
+        "[definition_sets.shadow_set]\ndefaults = [\"base\"]\nfiles = { base = \"base.toml\" }\n",
+    )
+    .unwrap();
+    std::fs::write(shadowed.join("base.toml"), def_text("base")).unwrap();
+
+    let mut config = AppConfig::default();
+    config.definition_sets.insert(
+        "shadow_set".into(),
+        DefinitionSetConfig {
+            dialect_files: vec![local],
+        },
+    );
+
+    // Selecting `extra` (present only in primary) must not fail on the shadowed spec,
+    // and `local_dialect.toml` inside `primary/` must not be parsed as a format spec.
+    let registry = crate::formats::Registry::configured(
+        &[primary.clone(), shadowed],
+        &config,
+        [("shadow_set".into(), "extra".into())],
+    );
+    assert!(registry.errors.is_empty(), "{:?}", registry.errors);
+    assert!(registry.get("fixture.shadow").is_some());
+
+    // `formats check` reports unknown definition sets and definition errors with `error: ...\n`.
+    let bad_set = crate::formats::Registry::configured(
+        std::slice::from_ref(&primary),
+        &config,
+        [("no_such_set".into(), "extra".into())],
+    );
+    let err = crate::formats::check(
+        "fixture.shadow",
+        None,
+        &bad_set,
+        &crate::OpenOptions::default(),
+    )
+    .unwrap_err();
+    assert!(err.starts_with("error: ") && err.ends_with('\n'), "{err:?}");
+
+    let bad_dialect = crate::formats::Registry::configured(
+        &[primary],
+        &config,
+        [("shadow_set".into(), "missing".into())],
+    );
+    let err = crate::formats::check(
+        "fixture.shadow",
+        None,
+        &bad_dialect,
+        &crate::OpenOptions::default(),
+    )
+    .unwrap_err();
+    assert!(
+        err.starts_with("error: ")
+            && err.contains("unknown definition file missing")
+            && err.ends_with('\n'),
+        "{err:?}"
+    );
+}

@@ -2398,7 +2398,10 @@ fn unknown_keys_in(table: &toml::Table) -> Vec<String> {
                 format!("{prefix}.{key}")
             };
             if datui_cli::settings::find(&path).is_some()
-                || (prefix.starts_with("definition_sets.") && key == "dialect_files")
+                || (prefix
+                    .strip_prefix("definition_sets.")
+                    .is_some_and(|set| !set.is_empty() && !set.contains('.'))
+                    && key == "dialect_files")
             {
                 continue;
             }

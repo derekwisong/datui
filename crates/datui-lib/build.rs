@@ -6,6 +6,7 @@ fn collect(root: &Path, dir: &Path, files: &mut Vec<(String, String)>) -> std::i
         let path = entry.path();
         let kind = entry.file_type()?;
         if kind.is_dir() {
+            println!("cargo:rerun-if-changed={}", path.display());
             collect(root, &path, files)?;
         } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "toml") {
             let relative = path.strip_prefix(root).expect("file inside assets");

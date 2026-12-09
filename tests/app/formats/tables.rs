@@ -440,6 +440,7 @@ fn t_switches_between_validated_payload_tables_and_the_timeline() {
     assert!(app.error_message().is_none(), "{:?}", app.error_message());
     assert_eq!(current_rows(&app), 6);
     let state = app.data_table_state.as_ref().unwrap();
+    assert!(state.is_at_defaults());
     assert_eq!(
         state.headers(),
         ["sender", "event_id", "event", "checksum_ok", "tagged"]
@@ -552,4 +553,13 @@ fn t_switches_between_validated_payload_tables_and_the_timeline() {
     pick(&mut app, "Events");
     open_picked(&mut app, &rx, &tx);
     assert_eq!(current_rows(&app), 6);
+    {
+        let state = app.data_table_state.as_mut().unwrap();
+        state.reset();
+        assert!(state.is_at_defaults());
+        assert_eq!(
+            state.headers(),
+            ["sender", "event_id", "event", "checksum_ok", "tagged"]
+        );
+    }
 }

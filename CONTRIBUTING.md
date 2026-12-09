@@ -35,6 +35,17 @@ fixtures need no Bash.
 `./scripts/dev/test.sh --help` lists every check CI makes and the command that
 makes it locally.
 
+## Pull requests
+
+Open an issue first before adding a new dependency or making a large
+architectural change. Regular features, bug fixes, and documentation changes
+can go straight to a pull request.
+
+Unsolicited pull requests that introduce new dependencies, integrate
+third-party or commercial services, or come from automated distribution
+campaigns will be closed without review. Disclose any affiliation with an
+added crate or service up front.
+
 ## Reporting
 
 Bugs and feature requests go to

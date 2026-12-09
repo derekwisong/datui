@@ -1,0 +1,67 @@
+name = "mavlink.tlog"
+description = "Timestamped MAVLink telemetry"
+
+[match]
+glob = "*.tlog"
+confirm = "validated_records"
+
+[records]
+framing = "variant"
+type = "magic"
+fields = [
+    { name = "log_time", type = "u8be", time = "us" },
+    { name = "magic", type = "u1" },
+]
+checksum = { algo = "crc16-mcrf4xx", field = "crc", from = "payload_len", to = "crc", append = { lookup = "crc_extra", type = "u1" } }
+
+[records.tail]
+fields = [
+    { name = "payload", type = "bytes", size = "payload_len" },
+    { name = "crc", type = "u2le" },
+]
+
+[[variants]]
+name = "v1"
+when = 0xFE
+fields = [
+    { name = "payload_len", type = "u1" },
+    { name = "seq", type = "u1" },
+    { name = "sys", type = "u1" },
+    { name = "comp", type = "u1" },
+    { name = "msg_id_v1", type = "u1" },
+]
+
+[[variants]]
+name = "v2"
+when = 0xFD
+fields = [
+    { name = "payload_len", type = "u1" },
+    { name = "incompat_flags", type = "u1", allowed_bits = 0x01 },
+    { name = "compat_flags", type = "u1" },
+    { name = "seq", type = "u1" },
+    { name = "sys", type = "u1" },
+    { name = "comp", type = "u1" },
+    { name = "msg_id_v2", type = "u3le" },
+]
+after_tail = [
+    { name = "signature", type = "bytes", size = 13, when = { field = "incompat_flags", mask = 0x01 } },
+]
+
+[records.lookup]
+definition_set = "mavlink"
+key = { v1 = "msg_id_v1", v2 = "msg_id_v2" }
+length = { v1 = "base_exact", v2 = "zero_pad_trailing_allow_extra" }
+payload = "payload"
+output_key = "msg_id"
+output_name = "message"
+
+[records.recovery]
+require = ["checksum", "payload_layout"]
+
+[tables]
+timeline = "Messages"
+by_definition = true
+columns = ["log_time", "sys", "comp", "seq", "msg_id", "message", "checksum_ok", "signature_present"]
+metadata = ["log_time", "sys", "comp"]
+inspector_fields = ["payload"]
+presence = { signature_present = "signature" }

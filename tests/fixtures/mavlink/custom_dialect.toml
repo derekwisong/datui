@@ -1,0 +1,12 @@
+name = "custom_dialect"
+
+[[messages]]
+id = 99999
+name = "BENCH_TELEM"
+base_length = 3
+payload_length = 3
+values = { crc_extra = 123 }
+fields = [
+    { name = "reading", type = "u2le", offset = 0 },
+    { name = "status", type = "u1", offset = 2, enum = { "1" = "OK" } },
+]

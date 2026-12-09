@@ -3,8 +3,10 @@
 
 [files]
 extend-exclude = [
-    # Data: the FIX field names, drawn screens and chart goldens, fuzz inputs.
+    # Data: the FIX field names, generated MAVLink dialects, drawn screens and chart goldens, fuzz inputs.
     "crates/datui-lib/src/formats/fix/dictionary.tsv",
+    "crates/datui-lib/assets/format-specs/mavlink/common.toml",
+    "crates/datui-lib/assets/format-specs/mavlink/ardupilotmega.toml",
     "crates/datui-lib/src/render/snapshots/",
     "crates/datui-lib/src/tests/golden/",
     "fuzz/corpus/",

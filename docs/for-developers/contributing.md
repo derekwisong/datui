@@ -55,11 +55,11 @@ hand.
 
 ## Before opening a pull request
 
-Open an issue first before submitting a new feature, a new file format, or any
-new dependency. Unsolicited pull requests that add dependencies, integrate
-third-party or commercial services, or come from automated distribution
-campaigns will be closed without review. Disclose any affiliation with an
-added crate or service.
+Open an issue first before adding a new dependency or making a large
+architectural change. Unsolicited pull requests that introduce new
+dependencies, integrate third-party or commercial services, or come from
+automated distribution campaigns will be closed without review. Disclose any
+affiliation with an added crate or service.
 
 ```bash,repo
 ./scripts/dev/test.sh fmt

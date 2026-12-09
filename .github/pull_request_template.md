@@ -9,7 +9,7 @@ and the scoped tests for what you changed. See docs/for-developers/contributing.
 
 ## Checklist
 
-- [ ] New features, formats, or dependencies were discussed in an issue first (and any affiliation with an added crate or service is disclosed)
+- [ ] New dependencies or large changes were discussed in an issue first (and any affiliation with an added crate or service is disclosed)
 - [ ] Keys changed: the key registry (`crates/datui-cli/src/keys.rs`) is updated
 - [ ] Flags, settings or keys changed: `cargo run -p datui-cli --bin gen_docs -- write` was run
 - [ ] A parser or matcher changed: `./scripts/dev/test.sh integration fuzz_corpus_test` passes

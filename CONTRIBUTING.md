@@ -37,9 +37,9 @@ makes it locally.
 
 ## Pull requests
 
-Open an issue first before working on a new feature, a new file format, or a
-change that adds a dependency. Small bug fixes and documentation corrections
-do not need one.
+Open an issue first before adding a new dependency or making a large
+architectural change. Regular features, bug fixes, and documentation changes
+can go straight to a pull request.
 
 Unsolicited pull requests that introduce new dependencies, integrate
 third-party or commercial services, or come from automated distribution

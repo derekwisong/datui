@@ -1,8 +1,8 @@
 # Inspect a row
 
-Press <kbd>Space</kbd> at the table to see every field of the current row,
-and the focused field's whole value. It opens on the field of the column
-under the column cursor. <kbd>Esc</kbd> or <kbd>Space</kbd> closes it.
+Press <kbd>Space</kbd> to inspect the current row. The inspector lists every
+field and shows the full value of the selected field. It starts on the column
+you selected in the table. Press <kbd>Esc</kbd> or <kbd>Space</kbd> to close it.
 
 <kbd>Enter</kbd>, or a double-click on the row, opens it too. The exception is
 a row of a `by` query or a SQL `GROUP BY`: there <kbd>Enter</kbd>

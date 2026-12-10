@@ -1,9 +1,8 @@
 # Sample a table
 
-Draw a sample of a large table into memory and work on it: the table, the query,
-Analysis, charts and export all read the sample.
-
-<kbd>S</kbd> at the table opens the **Sample** form; <kbd>Enter</kbd> draws it.
+Press <kbd>S</kbd> at the table to open the **Sample** form, then <kbd>Enter</kbd>
+to draw the sample into memory. The table, queries, Analysis, charts and
+exports all use those rows.
 
 ```bash,network
 datui -c analysis.sample_memory_limit=8GiB https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2025-01.parquet
@@ -69,9 +68,9 @@ sample is complete.
 | Random over a stream, the total unknown | All at the end; the footer counts the rows read meanwhile |
 | Equal per value | All at the end |
 
-While it is drawn, moving around, [find](finding.md), the inspector and the
-Info panel work at once. Anything that needs every row (a sort, a query, Analysis, a chart,
-an export) waits until it is drawn.
+While the sample loads, you can scroll, [find](finding.md) a value, inspect
+a row or open the Info panel. Sorts, queries, Analysis, charts and exports
+wait for the full sample.
 
 ## What reads it
 

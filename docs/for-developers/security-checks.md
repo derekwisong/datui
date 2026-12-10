@@ -1,11 +1,11 @@
 # Security checks
 
-> Reporting a vulnerability, rather than running the checks? See
-> [SECURITY.md](https://github.com/derekwisong/datui/blob/main/SECURITY.md),
-> which also states what datui does and does not defend against.
+> To report a vulnerability, see
+> [SECURITY.md](https://github.com/derekwisong/datui/blob/main/SECURITY.md).
+> It also describes which threats datui addresses.
 
-Datui runs two automated security checks alongside the usual format and clippy
-gates. Both are in the `Security` workflow, and both can be run locally.
+The `Security` workflow runs two checks alongside formatting and clippy.
+You can run both locally.
 
 ## Run them locally
 

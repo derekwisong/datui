@@ -1,8 +1,5 @@
 # Troubleshooting
 
-What to do when datui does not do what you expect. Each row links to the page
-that explains it.
-
 ## Terminal
 
 | Problem | What to do |

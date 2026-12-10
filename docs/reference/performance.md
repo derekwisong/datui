@@ -40,7 +40,7 @@ default settings. The terminal does not answer the background color query that
   row count in its own footer.
 - The HTTPS row includes downloading the file and answering the download
   question. The S3 row reads the footers and the first row group in place.
-- Remote rows depend on the network and the server.
+- Remote timings depend on the network and the server.
 
 ## Machine
 
@@ -52,4 +52,4 @@ default settings. The terminal does not answer the background color query that
 | OS | Arch Linux, kernel 7.2.8 |
 | Date | October 5, 2026 |
 
-[Run benchmarks](../for-developers/benchmarks.md) says how these are measured.
+To repeat these measurements, see [Run benchmarks](../for-developers/benchmarks.md).

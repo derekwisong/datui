@@ -6,8 +6,7 @@ shape. <kbd>v</kbd> opens the views list.
 
 ## Save and reuse a query
 
-Central Park's daily highs, in NOAA's public weather data, for 2024 and then
-2023:
+Save a query for Central Park's daily highs in 2024, then run it on 2023.
 
 1. Open `s3://noaa-ghcn-pds/parquet/by_year/YEAR=2024/ELEMENT=TMAX/`, as the
    `datui` argument or from the home screen: <kbd>Enter</kbd> on **NOAA daily
@@ -20,7 +19,7 @@ Central Park's daily highs, in NOAA's public weather data, for 2024 and then
 4. Open `YEAR=2023/ELEMENT=TMAX/` the same way. Press <kbd>v</kbd>: the view is
    listed with Match `same columns`. Press <kbd>Enter</kbd>.
 
-The view runs the query on 2023: 365 rows, 2023-01-01 to 2023-12-31.
+The query returns 365 rows for 2023, from 2023-01-01 to 2023-12-31.
 
 ![The Views list over NOAA's YEAR=2023/ELEMENT=TMAX: Central Park highs, matched by same columns](../demos/screenshots/views-list.png)
 
@@ -32,8 +31,8 @@ by `same columns`.
 <kbd>Enter</kbd> applies it: 365 daily highs for 2023, starting at 12.8 °C on
 New Year's Day.
 
-A view stores transformations, not a copy of the data. The next file produces
-its own results.
+A saved view stores the steps you took. Applying it to another file runs
+those steps on the new data.
 
 | A view with | When applied |
 |---|---|

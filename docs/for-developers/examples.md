@@ -1,8 +1,8 @@
 # Check the examples
 
-One script checks the numbers the guides quote from the **Example datasets** that
-come with datui. Checking that every command and query runs is
-[the doc-example runner's](documentation.md#code-blocks) job.
+Run the script below to check the numbers quoted from **Example datasets**.
+The [doc-example runner](documentation.md#code-blocks) checks that the
+commands and queries run.
 
 ```bash,repo
 .venv/bin/python scripts/docs/check_examples.py

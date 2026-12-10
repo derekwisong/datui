@@ -1,7 +1,6 @@
 # Demos
 
-Two recordings of datasets from **Example datasets** on the home screen, each
-opened as its publisher serves it. The guides below walk through every step.
+Both demos use data you can open from **Example datasets** on the home screen.
 
 ## When should I fly out of JFK?
 

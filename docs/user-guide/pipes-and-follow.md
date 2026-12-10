@@ -1,11 +1,12 @@
 # Pipes and growing files
 
-datui reads data piped to it, shows a file or a pipe as it grows, and records
-a stream while you view it.
+Pipe CSV into datui to see rows as they arrive. Some formats need the whole
+stream before they open. You can also follow a growing file or save a copy
+of a stream.
 
 | Command | Does |
 |---|---|
-| `COMMAND \| datui` | Shows what is piped in as it arrives; `datui -` does the same |
+| `COMMAND \| datui` | Reads from standard input. `datui -` does the same |
 | `datui -f FILE` | Follows a file as it grows, as `tail -f` does |
 | `COMMAND \| datui -f -` | Shows the rows of a pipe as they arrive, staying on the last row |
 | `COMMAND \| datui --tee FILE -` | Records the stream to FILE while you view it |

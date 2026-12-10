@@ -1,10 +1,10 @@
 # Copy to the clipboard
 
-<kbd>y</kbd> copies a cell, a row, the view, the table or a Python script
-that rebuilds it to the system clipboard.
+Press <kbd>y</kbd> to copy a cell, a row, the view or the table to the system
+clipboard. You can also copy a Python script that rebuilds the view.
 
-In the dialog you pick a scope and a format. It remembers your last choices,
-so repeating a copy is <kbd>y</kbd> <kbd>Enter</kbd>.
+Choose the scope and format in the dialog. It remembers both, so press
+<kbd>y</kbd> then <kbd>Enter</kbd> to copy with the same settings again.
 
 ## Copy a table into a note
 

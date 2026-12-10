@@ -121,18 +121,18 @@ missing delay null.
 
 ## Select clause
 
-- `select` — all columns, no expressions
-- `select a, b, c` — those columns or expressions, in order, separated by `,`
-- `select a, b: x + y, c` — columns and aliased expressions
-- `select distinct carrier, origin` — only the distinct rows of the result;
+- `select` returns all columns.
+- `select a, b, c` returns the listed columns or expressions in order. Separate them with `,`.
+- `select a, b: x + y, c` names the result of `x + y` as `b`.
+- `select distinct carrier, origin` returns each carrier and origin pair once.
   `select distinct` alone drops duplicate rows. A column named `distinct` is
   `col["distinct"]`, or plain `distinct` before `,` `:` `.` or an operator
 
 ## By clause (grouping and aggregation)
 
-- `by origin, dest` — group by those columns; the other columns become list columns, and <kbd>Enter</kbd> on a row drills down
-- `by carrier, long: distance > 1000` — group by a column and a computed expression
-- `select avg dep_delay, min dep_delay by carrier` — aggregations per group; <kbd>Enter</kbd> on a row drills down to the rows behind it
+- `by origin, dest` groups rows by origin and destination. The other columns become list columns. Press <kbd>Enter</kbd> on a group to see its rows.
+- `by carrier, long: distance > 1000` groups by carrier and by whether the distance exceeds 1000.
+- `select avg dep_delay, min dep_delay by carrier` gives the average and minimum departure delay for each carrier. Press <kbd>Enter</kbd> on a carrier to see its rows.
 
 By uses the same comma-separated list and `name : expression` rules as
 select. Aggregation functions (`avg`, `min`, `max`, `count`, `sum`, `std`,
@@ -182,7 +182,7 @@ The where clause takes conditions only: no `name: expression` assignment.
 | Equal, not equal | `=`, `!=`, `<>` (same as `!=`) |
 | Ordering | `<` `>` `<=` `>=` |
 | And, or | `&` `and`, `\|` `or`: and/or on booleans, smaller/larger on numbers; see [And, or](#and-or) |
-| Coalesce | `^` — first non-null, left to right; `a^b^c` = coalesce(a, b, c), binding right-to-left as `a^(b^c)` |
+| Coalesce | `^` takes the first non-null value from left to right. `a^b^c` = coalesce(a, b, c), binding right-to-left as `a^(b^c)` |
 | Numbers | `42`, `3.14`, `1e9`, `2.5e-3` |
 | Strings | `"hello"`, `\"` for an embedded quote |
 | Date literals | `2021.01.01` (YYYY.MM.DD) |

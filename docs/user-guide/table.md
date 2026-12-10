@@ -1,7 +1,7 @@
 # The table
 
-A dataset opens in the table. <kbd>?</kbd> lists its keys;
-[Keyboard shortcuts](../reference/keyboard-shortcuts.md) lists every screen's.
+Press <kbd>?</kbd> for table shortcuts. [Keyboard shortcuts](../reference/keyboard-shortcuts.md) lists
+the keys for every screen.
 
 | Key | Moves |
 |---|---|

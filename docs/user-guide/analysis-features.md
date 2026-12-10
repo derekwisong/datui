@@ -1,7 +1,7 @@
 # Analysis
 
-<kbd>a</kbd> opens Analysis: Describe, Distribution, Correlation Matrix and
-Data Quality, over a sample of the table.
+Press <kbd>a</kbd> to open Analysis. Choose Describe, Distribution,
+Correlation Matrix or Data Quality to examine a sample of the table.
 
 A list of tools sits on the right. <kbd>↑</kbd> <kbd>↓</kbd> pick a tool, and
 <kbd>Enter</kbd> opens it and moves into its pane. <kbd>Tab</kbd> or
@@ -33,10 +33,10 @@ part of the data. `passenger_count` and four other columns have 16,000 nulls.
 
 ## Distribution
 
-Compares each numeric column against fourteen distributions — Normal, Log-Normal,
+Distribution compares each numeric column with fourteen distributions
+and names the one consistent with its values. It checks Normal, Log-Normal,
 Uniform, Power Law, Exponential, Beta, Gamma, Chi-Squared, Student's t,
-Poisson, Bernoulli, Binomial, Geometric and Weibull — and names the one the
-values are consistent with. It also gives the Shapiro-Francia normality
+Poisson, Bernoulli, Binomial, Geometric and Weibull. It also gives the Shapiro-Francia normality
 statistic and p-value, the coefficient of variation, the outlier count (values
 past 1.5 IQR from the quartiles or 3 standard deviations from the mean, over
 every value in the sample), skewness and kurtosis.

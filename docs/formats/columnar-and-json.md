@@ -28,8 +28,9 @@ these formats opens compressed (`.parquet.gz`); decompress the file first.
 datui s3://noaa-ghcn-pds/parquet/by_year/YEAR=2024/ELEMENT=TMAX/
 ```
 
-- Only the footer and the rows on screen are read. A query, sort or analysis
-  may read every row of the columns it uses.
+- To show the first rows, datui reads the footer and the row groups it needs.
+  Scrolling reads more row groups as needed. A query, sort or analysis can
+  scan every row in the dataset, reading the columns it uses.
 - A directory or glob of Parquet files opens as one table, with the columns of
   every file's footer combined ([files that disagree](../user-guide/open-files.md#files-that-disagree)).
   A `key=value` directory tree is a [hive table](../user-guide/open-files.md#hive-partitioned-data).
@@ -66,12 +67,12 @@ datui -F arrow https://raw.githubusercontent.com/apache/arrow-testing/master/dat
 datui -F arrow https://raw.githubusercontent.com/apache/arrow-testing/master/data/arrow-ipc-stream/integration/1.0.0-littleendian/generated_primitive.stream
 ```
 
-These URLs' names give no format, so `-F arrow` names it. An IPC file
-(Feather v2) is scanned in place, from its footer. An IPC stream, the format of
-a Hugging Face `datasets` cache, has no footer. datui tells a stream from a file
-by its first bytes, converts the stream to an IPC file in the temp directory,
-then scans that. The loading screen shows the conversion's progress;
-<kbd>Ctrl</kbd>+<kbd>O</kbd> stops it. A stream larger than the temp
+These URLs lack a recognized extension, so pass `-F arrow`. datui reads an
+IPC file (Feather v2) in place using its footer. An IPC stream, as used in a
+Hugging Face `datasets` cache, has no footer. datui recognizes a stream by its
+first bytes, converts it to an IPC file in the temp directory and scans that
+file. The loading screen shows progress. Press <kbd>Ctrl</kbd>+<kbd>O</kbd>
+to stop the conversion. A stream larger than the temp
 directory's free space is refused before anything is written. LZ4 and ZSTD
 buffers are written to the converted file uncompressed.
 

@@ -4,8 +4,9 @@
 datui reads 27 formats: Parquet, CSV, TSV, PSV, JSON, NDJSON, Arrow IPC, Avro, ORC, Excel, SafeTensors, GGUF, NMEA, GPX, WAV/AIFF audio, MIDI, SQLite, VCD, FIX, SDF, NumPy, ELF, ULog, DataFlash, candump, plain text, systemd journal, and binary formats you describe in a format spec.
 <!-- end generated: format-count -->
 
-The extension says the format; `--format` names it when the extension does
-not, and text piped in is [detected by content](#detected-by-content).
+datui uses the file extension to identify the format. Use `--format` when
+the extension is missing or ambiguous. For piped text, datui
+[detects the format by content](#detected-by-content).
 
 ```bash
 printf 'a,b\n1,2\n' > export.txt

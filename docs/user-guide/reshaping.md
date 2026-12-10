@@ -1,11 +1,11 @@
 # Pivot and melt
 
-<kbd>p</kbd> reshapes the table: **Pivot** turns values into columns, **Melt**
-turns columns into rows. It works on the rows left after the query and filters.
+Press <kbd>p</kbd> to reshape the rows that match your query and filters.
+**Pivot** turns values into columns. **Melt** turns columns into rows.
 
-<kbd>p</kbd> opens the builder full screen: the form on the left, a live
-preview of the result on the right. In a terminal narrower than 100 columns,
-the preview sits under the form.
+The builder opens full screen, with the form on the left and a live preview
+on the right. If the terminal is narrower than 100 columns, the preview
+appears below the form.
 
 | Preview line | Says |
 |---|---|

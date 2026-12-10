@@ -1,8 +1,8 @@
 # Python API
 
-`datui.view()` opens a file, a URL or a Polars frame in the terminal, and can
-hand the final view back. [Use datui from Python](../user-guide/python-module.md)
-is the guide to it.
+`datui.view()` opens a file, a URL or a Polars frame in the terminal. It can
+return the final view to Python. For examples, see
+[Use datui from Python](../user-guide/python-module.md).
 
 ```python
 import polars as pl

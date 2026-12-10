@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Page not found | datui</title>
+  {#- GitHub Pages serves this for every missing URL, at that URL's depth, so every
+      link is absolute. not_found.js sends a pruned release to its minor's book. #}
+  <script>
+{% include "not_found.js" %}
+    (function () {
+      const target = datuiNotFound(location.pathname, {{ base_path | tojson }}, {{ minors | tojson }});
+      if (target && target !== location.pathname) location.replace(target + location.hash);
+    })();
+  </script>
+  <style>
+    :root { color-scheme: light; --bg: #f7f8fc; --text: #252b42; --muted: #57617b; --accent: #186183; --line: #d6dce8; }
+    @media (prefers-color-scheme: dark) {
+      :root { color-scheme: dark; --bg: #1a1b26; --text: #c0caf5; --muted: #a9b1d6; --accent: #7dcfff; --line: #373d55; }
+    }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.65 system-ui, sans-serif; }
+    main { width: min(720px, 100% - 48px); margin: 12vh auto; }
+    .brand { font: 800 28px ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace; letter-spacing: -.08em; color: var(--text); text-decoration: none; }
+    h1 { font-size: 34px; line-height: 1.2; margin: 32px 0 8px; }
+    p { color: var(--muted); }
+    a { color: var(--accent); text-underline-offset: .2em; }
+    .links { display: flex; flex-wrap: wrap; gap: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+  </style>
+</head>
+<body>
+  <main>
+    <a class="brand" href="{{ base_path }}">datui</a>
+    <h1>Page not found</h1>
+    <p>This page is not in the datui docs. It may have moved, or belong to an older release.</p>
+    <p class="links"><a href="{{ base_path }}latest/">Latest docs</a> <a href="{{ base_path }}">Home</a> <a href="{{ base_path }}#versions">Other versions</a></p>
+  </main>
+</body>
+</html>

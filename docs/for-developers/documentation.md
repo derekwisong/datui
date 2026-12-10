@@ -200,7 +200,7 @@ network blocks, the network Python blocks and the queries on public data.
 | `python3 scripts/docs/build_single_version_docs.py` | The current checkout, under its branch name |
 | `python3 scripts/docs/build_single_version_docs.py preview` | The current checkout, to `book/preview/`; the argument only names the output |
 | `python3 scripts/docs/build_single_version_docs.py vX.Y.Z` | Checks out the tag, builds it, restores the checkout; use a clean worktree |
-| `python3 scripts/docs/build_all_docs_local.py` | Every tag in temporary worktrees, then `latest/` and the landing page |
+| `python3 scripts/docs/build_all_docs_local.py` | The newest patch of each minor in temporary worktrees, then `latest/` and the landing page |
 | `python3 scripts/docs/rebuild_index.py` | Only the landing page, from the books already built |
 | `python3 -m unittest discover -s scripts/docs -p 'test_*.py'` | The build scripts' tests |
 
@@ -216,10 +216,11 @@ with JavaScript off.
 |---|---|---|
 | `/` | Landing page, from `scripts/docs/index.html.j2` | Every deploy |
 | `/latest/` | A copy of the newest tagged book | On a `v*` tag (`release.yml`) |
-| `/vX.Y.Z/` | That tag's book | On its tag, then from cache by the tag's SHA |
+| `/vX.Y.Z/` | That tag's book, for the newest patch of each minor only (`scripts/docs/kept_versions.py`) | On its tag, then from cache by the tag's SHA |
+| `/404.html` | Served for any missing URL; sends a pruned release's page to its minor's book (`scripts/docs/404.html.j2`) | Every deploy |
 | `/dev/` | `main`'s book | On every push to `main` that touches the docs (`build-and-publish-docs.yml`), and on a release |
 
-A deploy replaces the whole site, so both workflows build every tag (from
+A deploy replaces the whole site, so both workflows build every kept tag (from
 cache), `/latest/` and `/dev/`. A merged docs change shows at `/dev/` within
 minutes and reaches `/latest/` with the next release. **Build and publish
 docs** can also be run by hand. A tag's cached book is marked by

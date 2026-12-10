@@ -93,6 +93,21 @@ class LandingPageTests(unittest.TestCase):
         self.assertIn('<link rel="canonical" href="https://derekwisong.github.io/datui/">', content)
         self.assertIn('content="https://derekwisong.github.io/datui/latest/demos/teaser.png"', content)
 
+    def test_404_page_maps_each_minor_to_its_newest_book(self):
+        for version in ["v0.3.2", "v0.4.9", "v0.4.15", "v0.5.0"]:
+            self.build(version)
+        self.build("latest")
+        self.render()
+        page = (self.book / "404.html").read_text()
+        self.assertIn('{"v0.3": "v0.3.2", "v0.4": "v0.4.15", "v0.5": "v0.5.0"}', page)
+        self.assertIn('datuiNotFound(location.pathname, "/datui/",', page)
+        self.assertIn('<meta name="robots" content="noindex">', page)
+        # Served at any depth: every link is absolute.
+        links = Page(page).links
+        self.assertTrue(links)
+        self.assertTrue(all(link.startswith("/datui/") for link in links), links)
+        self.assertNotIn("{{", page)
+
     def test_development_only_including_nested_branch_names(self):
         self.build("docs/revision")
         _, page = self.render()

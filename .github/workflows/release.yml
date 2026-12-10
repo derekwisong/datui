@@ -568,6 +568,14 @@ jobs:
           rm -rf "$SCRIPT_DIR"
           python3 scripts/docs/rebuild_index.py
 
+      # Before the index is rendered, so the home page links to latest/.
+      - name: Copy latest release to latest
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          rm -rf book/latest
+          cp -r "book/$REF_NAME" book/latest
+
       # Keep /dev/ (main) in the site this deploy replaces.
       - name: Build main as dev
         run: |
@@ -579,17 +587,13 @@ jobs:
           git worktree remove --force "$RUNNER_TEMP/main"
           python3 scripts/docs/rebuild_index.py
 
-      - name: Copy latest release to latest
-        env:
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          rm -rf book/latest
-          cp -r "book/$REF_NAME" book/latest
-
       - name: Prepare Pages artifact
         run: |
           cp -r book book-deploy
           find book-deploy -name .built_sha -delete
+          # Canonical links, noindex, old-version banners and sitemap.xml; on the
+          # copy, since book/ is cached.
+          python3 scripts/docs/search_hints.py book-deploy
 
       - name: Setup Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0

@@ -74,6 +74,9 @@ _VERSION_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$|^v(\d+)\.(\d+)$|^v(\d+)$")
 # Directory name used as a stable URL for the latest release (copy of newest v* tag). Not listed as its own version.
 LATEST_RELEASE_DIR = "latest"
 
+# Where GitHub Pages serves the site; canonical links and the sitemap are absolute.
+SITE_URL = "https://derekwisong.github.io/datui/"
+
 
 def parse_version(name: str) -> Optional[Tuple[int, int, int]]:
     """Parse a version string like v1.2.3 into (major, minor, patch). Returns None if not parseable."""
@@ -106,7 +109,26 @@ def _is_release_tag(name: str) -> bool:
     return parse_version(name) is not None
 
 
-def collect_versions(output_dir: Path) -> Tuple[List[Dict], List[Dict], Optional[str]]:
+def find_books(output_dir: Path) -> List[Path]:
+    """Every built book under output_dir, latest/ included.
+
+    A built book has an index; asset folders and incomplete builds do not.
+    Branch names may contain slashes (book/docs/revision/index.html).
+    """
+    books: List[Path] = []
+    if not output_dir.exists():
+        return books
+    for index in sorted(output_dir.rglob("index.html"), key=lambda p: len(p.parts)):
+        directory = index.parent
+        if directory == output_dir:
+            continue
+        if any(parent in books for parent in directory.parents):
+            continue  # A chapter or asset inside an already discovered book.
+        books.append(directory)
+    return books
+
+
+def collect_versions(output_dir: Path, latest_alias: bool = False) -> Tuple[List[Dict], List[Dict], Optional[str]]:
     """Collect version directories and return (recent_versions, older_versions, latest_stable_path).
 
     - Release versions: v* tag dirs; "latest" is the latest release (not listed as its own row).
@@ -115,6 +137,8 @@ def collect_versions(output_dir: Path) -> Tuple[List[Dict], List[Dict], Optional
     recent_versions: development dirs first (main first, then alphabetical), then 5 most recent tags.
     older_versions: remaining tags, sorted newest first.
     latest_stable_path: path of the newest tag; same content as "latest" when present.
+    latest_alias: latest/ exists, so the newest tag's row links there, the URL search engines are
+    told is current (scripts/docs/search_hints.py).
     """
     recent: List[Dict] = []
     older: List[Dict] = []
@@ -123,16 +147,7 @@ def collect_versions(output_dir: Path) -> Tuple[List[Dict], List[Dict], Optional
     if not output_dir.exists():
         return (recent, older, latest_stable_path)
 
-    # A built book has an index; asset folders and incomplete builds do not.
-    # Branch names may contain slashes (book/docs/revision/index.html).
-    all_dirs = []
-    for index in sorted(output_dir.rglob("index.html"), key=lambda p: len(p.parts)):
-        directory = index.parent
-        if directory == output_dir or LATEST_RELEASE_DIR in directory.relative_to(output_dir).parts:
-            continue
-        if any(parent in all_dirs for parent in directory.parents):
-            continue  # A chapter or asset inside an already discovered book.
-        all_dirs.append(directory)
+    all_dirs = [d for d in find_books(output_dir) if d.name != LATEST_RELEASE_DIR or d.parent != output_dir]
     tag_dirs = [d for d in all_dirs if d.parent == output_dir and _is_release_tag(d.name)]
     dev_dirs = [d for d in all_dirs if d not in tag_dirs]
     sorted_tag_dirs = sort_version_dirs(tag_dirs)
@@ -169,7 +184,7 @@ def collect_versions(output_dir: Path) -> Tuple[List[Dict], List[Dict], Optional
                 date_str = tag_date
         tag_entries.append({
             "name": version_name,
-            "path": version_name,
+            "path": LATEST_RELEASE_DIR if idx == 0 and latest_alias else version_name,
             "is_development": False,
             "is_latest_stable": idx == 0,
             "date_str": date_str,
@@ -210,11 +225,10 @@ def main():
 
     # Collect version information (releases v* and development branch dirs)
     print("Rebuilding index page...")
-    recent_versions, older_versions, latest_stable_path = collect_versions(output_dir)
-
-    # Link to an existing book. CI creates latest after rendering the index,
-    # while a local build may contain only a tag or one development branch.
+    # Link to an existing book: a local build may contain only a tag or one
+    # development branch. CI creates latest before rendering the index.
     alias_exists = (output_dir / LATEST_RELEASE_DIR / "index.html").is_file()
+    recent_versions, older_versions, latest_stable_path = collect_versions(output_dir, alias_exists)
     docs_path = LATEST_RELEASE_DIR if alias_exists else latest_stable_path
     if docs_path is None and recent_versions:
         docs_path = recent_versions[0]["path"]
@@ -245,6 +259,7 @@ def main():
         teaser=teaser,
         shots=shots,
         gallery=gallery,
+        site_url=SITE_URL,
     )
 
     # Write the output file

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Build all documentation locally (tagged releases only, matches production).
+"""Build all documentation locally (tagged releases only, matches production):
+the newest patch of each minor (kept_versions.py); other release books are removed.
 
 Skips building a tag if book/<tag>/.built_sha already matches the tag's current SHA.
 Re-run to only rebuild changed or new tags. Uses a git worktree per tag so the
@@ -22,6 +23,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import kept_versions
 
 
 def run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess:
@@ -58,7 +61,7 @@ def _version_key(tag: str) -> tuple[int, ...]:
 def get_version_tags(repo_root: Path) -> list[str]:
     proc = run(["git", "tag", "-l", "v*"], cwd=repo_root)
     tags = [t.strip() for t in proc.stdout.strip().splitlines() if t.strip()]
-    return sorted(tags, key=_version_key)
+    return sorted(kept_versions.kept(tags), key=_version_key)
 
 
 def get_tag_sha(repo_root: Path, tag: str) -> str:
@@ -82,6 +85,8 @@ def main() -> int:
     print("Building documentation locally (tagged versions only)...")
     print(f"Found {len(version_tags)} version tag(s)")
     print()
+
+    kept_versions.prune(book_dir, version_tags)
 
     worktree_dir = Path(tempfile.mkdtemp())
     cleanup_worktree = True

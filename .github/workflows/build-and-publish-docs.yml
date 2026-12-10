@@ -90,7 +90,9 @@ jobs:
           cp scripts/docs/index.html.j2 "$SCRIPT_DIR/"
           mkdir -p book
           rm -rf book/demos
-          VERSION_TAGS=$(git tag -l "v*" | sort -V)
+          # The newest patch of each minor; the cache may still hold the others.
+          VERSION_TAGS=$(python3 scripts/docs/kept_versions.py)
+          python3 scripts/docs/kept_versions.py --prune book
           for tag in $VERSION_TAGS; do
             TAG_SHA=$(git rev-parse "$tag")
             if [ -f "book/$tag/.built_sha" ] && [ "$(cat "book/$tag/.built_sha")" = "$TAG_SHA" ]; then

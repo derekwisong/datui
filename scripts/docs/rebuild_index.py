@@ -11,6 +11,7 @@ import sys
 import re
 from pathlib import Path
 from typing import List, Dict, Optional, Tuple
+from urllib.parse import urlparse
 
 try:
     from jinja2 import Environment, FileSystemLoader, TemplateNotFound
@@ -265,6 +266,21 @@ def main():
     # Write the output file
     output_file = output_dir / "index.html"
     output_file.write_text(output_html, encoding="utf-8")
+
+    # GitHub Pages serves 404.html for every missing URL in the site. Each minor's
+    # newest built release is where its other patch releases' links go.
+    minors: Dict[str, str] = {}
+    for version in recent_versions + older_versions:
+        parsed = parse_version(version["name"])
+        if parsed is not None:
+            minor = f"v{parsed[0]}.{parsed[1]}"
+            if minor not in minors or parsed > parse_version(minors[minor]):
+                minors[minor] = version["name"]
+    not_found = env.get_template("404.html.j2").render(
+        base_path=urlparse(SITE_URL).path,
+        minors=dict(sorted(minors.items())),
+    )
+    (output_dir / "404.html").write_text(not_found, encoding="utf-8")
 
     print("Index page regenerated")
 

@@ -21,22 +21,31 @@ jobs:
   check-ci-passed:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
     steps:
-      - name: Require successful CI for this commit
+      - name: Require full CI for this commit
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Only allow release if the CI workflow has a successful run for this commit SHA.
+          # A successful docs-only run skips the Full CI passed job.
           # Recommended flow: push release commit to main → wait for CI to pass → then tag and push tag.
-          RUNS=$(curl -s -H "Authorization: token $GH_TOKEN" \
-            "https://api.github.com/repos/${{ github.repository }}/actions/runs?head_sha=${{ github.sha }}&per_page=20")
-          CI_SUCCESS=$(echo "$RUNS" | jq -r '.workflow_runs[] | select(.name == "CI" and .conclusion == "success") | .id' | head -1)
-          if [ -z "$CI_SUCCESS" ] || [ "$CI_SUCCESS" = "null" ]; then
-            echo "::error::No successful CI run found for commit ${{ github.sha }}. Push this commit to main, wait for CI to pass, then push the tag."
-            exit 1
-          fi
-          echo "CI run $CI_SUCCESS passed for this commit."
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions"
+          runs=$(curl --fail --silent --show-error -H "Authorization: Bearer $GH_TOKEN" \
+            "$api/workflows/ci.yml/runs?branch=main&event=push&status=success&head_sha=$GITHUB_SHA")
+          ids=$(jq -r '.workflow_runs[].id' <<<"$runs")
+          for id in $ids; do
+            jobs=$(curl --fail --silent --show-error -H "Authorization: Bearer $GH_TOKEN" \
+              "$api/runs/$id/jobs?filter=latest&per_page=100")
+            if jq -e 'any(.jobs[]; .name == "Full CI passed" and .conclusion == "success")' \
+              <<<"$jobs" >/dev/null; then
+              echo "Full CI run $id passed for $GITHUB_SHA."
+              exit 0
+            fi
+          done
+          echo "::error::No full CI run passed for $GITHUB_SHA. Push the release commit to main and wait for full CI before tagging."
+          exit 1
 
       - name: Dry run
         if: github.event_name != 'push'

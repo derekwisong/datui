@@ -44,6 +44,14 @@ class CiScopeTests(unittest.TestCase):
         data = self.commit("docs/examples/data.csv")
         self.assertEqual(classify("pull_request", head, data), "full")
 
+    def test_generated_manpages_follow_their_mdbook_chapters(self):
+        head = self.commit(
+            "docs/reference/query-syntax.md",
+            "crates/datui-cli/man/datui-formats.7",
+            "crates/datui-cli/man/datui-query.7",
+        )
+        self.assertEqual(classify("pull_request", self.base, head), "docs")
+
     def test_rename_to_a_docs_path_cannot_hide_a_source_deletion(self):
         self.git("mv", "src/main.rs", "README.md")
         head = self.commit()

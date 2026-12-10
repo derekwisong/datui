@@ -565,7 +565,8 @@ jobs:
   full-ci-passed:
     name: Full CI passed
     needs: [classify, ci-passed]
-    if: needs.classify.outputs.scope == 'full'
+    # CI passed already checks the intentional skips on a development build.
+    if: always() && needs.ci-passed.result == 'success' && needs.classify.outputs.scope == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

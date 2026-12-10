@@ -106,17 +106,7 @@ jobs:
           rm -rf "$SCRIPT_DIR"
           python3 scripts/docs/rebuild_index.py
 
-      # main as /dev/, built from its own worktree whatever this run checked out.
-      - name: Build main as dev
-        run: |
-          git fetch --no-tags origin main
-          git worktree add --detach "$RUNNER_TEMP/main" FETCH_HEAD
-          rm -rf book/dev
-          (cd "$RUNNER_TEMP/main" && DATUI_REPO_ROOT="$GITHUB_WORKSPACE" \
-            python3 "$GITHUB_WORKSPACE/scripts/docs/build_single_version_docs.py" dev --worktree)
-          git worktree remove --force "$RUNNER_TEMP/main"
-          python3 scripts/docs/rebuild_index.py
-
+      # Before the index is rendered, so the home page links to latest/.
       - name: Copy latest release to latest
         run: |
           LATEST_TAG=$(git tag -l "v*" | sort -V | tail -1)
@@ -128,10 +118,24 @@ jobs:
             echo "Set book/latest -> $LATEST_TAG"
           fi
 
+      # main as /dev/, built from its own worktree whatever this run checked out.
+      - name: Build main as dev
+        run: |
+          git fetch --no-tags origin main
+          git worktree add --detach "$RUNNER_TEMP/main" FETCH_HEAD
+          rm -rf book/dev
+          (cd "$RUNNER_TEMP/main" && DATUI_REPO_ROOT="$GITHUB_WORKSPACE" \
+            python3 "$GITHUB_WORKSPACE/scripts/docs/build_single_version_docs.py" dev --worktree)
+          git worktree remove --force "$RUNNER_TEMP/main"
+          python3 scripts/docs/rebuild_index.py
+
       - name: Prepare Pages artifact
         run: |
           cp -r book book-deploy
           find book-deploy -name .built_sha -delete
+          # Canonical links, noindex, old-version banners and sitemap.xml; on the
+          # copy, since book/ is cached.
+          python3 scripts/docs/search_hints.py book-deploy
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

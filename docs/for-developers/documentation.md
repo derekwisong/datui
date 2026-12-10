@@ -224,3 +224,21 @@ cache), `/latest/` and `/dev/`. A merged docs change shows at `/dev/` within
 minutes and reaches `/latest/` with the next release. **Build and publish
 docs** can also be run by hand. A tag's cached book is marked by
 `book/<tag>/.built_sha`; remove the marker to rebuild it locally.
+
+### Search engines
+
+Before upload, `scripts/docs/search_hints.py` edits the deploy copy, never the
+cached `book/`:
+
+| Page | Gets |
+|---|---|
+| A chapter under `/latest/` | A canonical link to itself; listed in `sitemap.xml` |
+| A chapter in any other book that `/latest/` also has | A canonical link to that `/latest/` page |
+| A chapter `/latest/` no longer has | `noindex` |
+| `print.html`, `toc.html`, `404.html` | `noindex` |
+| Older releases and `/dev/` | A banner linking to the same page under `/latest/` |
+
+The canonical link is the one mdBook's `canonical-site-url` will write once a
+release has it; a page that already has one is left alone. Search Console reads
+`/sitemap.xml`. A project site cannot serve `robots.txt`, which lives at the
+host's root.

@@ -7,6 +7,21 @@
   <meta name="description" content="Open Parquet, CSV, Excel, SQLite and other tabular data in your terminal. Browse rows, run SQL queries and chart the results.">
   <meta name="theme-color" content="#1a1b26">
   <title>datui | Terminal data viewer</title>
+  <link rel="canonical" href="{{ site_url }}">
+  <link rel="sitemap" type="application/xml" href="sitemap.xml">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="datui">
+  <meta property="og:title" content="datui | Terminal data viewer">
+  <meta property="og:description" content="Open Parquet, CSV, Excel, SQLite and other tabular data in your terminal. Browse rows, run SQL queries and chart the results.">
+  <meta property="og:url" content="{{ site_url }}">
+  {% if teaser %}<meta property="og:image" content="{{ site_url ~ teaser.poster }}">
+  {% endif %}<script type="application/ld+json">
+  {"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "datui",
+   "applicationCategory": "DeveloperApplication", "operatingSystem": "Linux, macOS, Windows",
+   "description": "A terminal user interface for exploring and analyzing tabular data files.",
+   "url": "{{ site_url }}", "sameAs": "https://github.com/derekwisong/datui",
+   "license": "https://opensource.org/licenses/MIT", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}
+  </script>
   <script>
     document.documentElement.classList.add('js');
     try {

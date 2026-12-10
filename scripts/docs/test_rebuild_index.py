@@ -86,8 +86,12 @@ class LandingPageTests(unittest.TestCase):
         self.build("latest", demo=True)
         content, page = self.render()
         self.assertIn("latest/getting-started/installation.html", page.links)
-        self.assertIn("v0.3.2/", page.links)
+        # The newest release's row links to latest/, the URL search engines see as current.
+        self.assertIn('<a href="latest/">v0.3.2</a>', content)
+        self.assertNotIn("v0.3.2/", page.links)
         self.assertNotIn(">latest</a>", content)
+        self.assertIn('<link rel="canonical" href="https://derekwisong.github.io/datui/">', content)
+        self.assertIn('content="https://derekwisong.github.io/datui/latest/demos/teaser.png"', content)
 
     def test_development_only_including_nested_branch_names(self):
         self.build("docs/revision")

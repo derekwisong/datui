@@ -140,23 +140,13 @@ jobs:
           docker-images: true
           swap-storage: true
 
-      # The cargo cache restores what the Nightly workflow built on main, and never
-      # saves. A cache entry is scoped to the ref that wrote it, and a tag run can
-      # read its own tag's entries and main's, nothing else. The `release` key this
-      # used to share was only ever written from tags, so every release found
-      # nothing, built from cold (57 minutes on Windows), then spent quota saving
-      # an entry no later tag could reach. Nightly's release build uses the same
-      # commands and env, so its key prefix matches here (keep the two in step:
-      # rust-cache hashes CARGO*/RUST* env into the key); the version bump changes
-      # the lockfile hash, and rust-cache falls back to the most recent nightly
-      # entry, which differs by datui's own crates.
+      # No cargo cache. A tag run reads only its own tag's entries and main's, and
+      # Nightly no longer saves release builds on main (they crowded CI's caches
+      # out of the repository's 10 GB). An entry saved from a tag no later tag reads.
       - name: Set up the build
         uses: ./.github/actions/setup
         with:
           apt: pkg-config python3-dev
-          cache-key: nightly
-          cache-save: never
-          cache-workspace-crates: true
           pip-cache: scripts/requirements-release.txt
 
       - name: Install zig, cargo-zigbuild and maturin
@@ -354,13 +344,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # Nightly's cargo cache from main, restore only. See the linux job.
+      # No cargo cache. See the linux job.
       - name: Set up the build
         uses: ./.github/actions/setup
         with:
-          cache-key: nightly
-          cache-save: never
-          cache-workspace-crates: true
           pip-cache: scripts/requirements-wheel-windows.txt
 
       - name: Install maturin
@@ -430,13 +417,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # Nightly's cargo cache from main, restore only. See the linux job.
+      # No cargo cache. See the linux job.
       - name: Set up the build
         uses: ./.github/actions/setup
         with:
-          cache-key: nightly-${{ matrix.target }}
-          cache-save: never
-          cache-workspace-crates: true
           pip-cache: scripts/requirements-wheel.txt
 
       - name: Add Rust target

@@ -38,8 +38,7 @@ the runner has. liblzma is compiled in (`xz2`'s `static` feature), as zstd,
 bzip2, zlib and SQLite already were, so the binary needs nothing beyond glibc.
 The wheels' extension is built the same way, as `manylinux_2_28` wheels, for
 x86_64 and arm64. `scripts/requirements-release.txt` pins zig, cargo-zigbuild
-and maturin. The Nightly workflow builds the same way, so its cache serves the
-release. To build one yourself:
+and maturin. The Nightly workflow builds the same way. To build one yourself:
 
 ```bash,repo
 pip install -r scripts/requirements-release.txt

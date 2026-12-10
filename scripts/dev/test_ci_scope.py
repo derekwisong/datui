@@ -38,6 +38,20 @@ class CiScopeTests(unittest.TestCase):
         self.assertEqual(classify("pull_request", self.base, head), "docs")
         self.assertEqual(classify("push", self.base, head), "docs")
 
+    def test_docs_scripts_and_docs_workflow(self):
+        head = self.commit(
+            "scripts/docs/search_hints.py",
+            "scripts/docs/test_search_hints.py",
+            ".github/workflows/build-and-publish-docs.yml",
+        )
+        self.assertEqual(classify("pull_request", self.base, head), "docs")
+        for name in ["scripts/docs/doc_datasets.toml", "scripts/docs/install.toml",
+                     "scripts/docs/lib/helper.py", "scripts/dev/ci_scope.py",
+                     ".github/workflows/release.yml", ".github/workflows/ci.yml"]:
+            other = self.commit(name)
+            self.assertEqual(classify("pull_request", head, other), "full", name)
+            head = other
+
     def test_mixed_change_and_non_docs_files_require_full_ci(self):
         head = self.commit("docs/introduction.md", "src/version.rs")
         self.assertEqual(classify("pull_request", self.base, head), "full")

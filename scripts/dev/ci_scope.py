@@ -9,6 +9,8 @@ import sys
 
 
 DOC_FILES = {
+    # Run by no CI job; zizmor (security.yml) reads it whatever the scope.
+    ".github/workflows/build-and-publish-docs.yml",
     "README.md",
     "book.toml",
     "crates/datui-cli/README.md",
@@ -35,6 +37,9 @@ def is_doc_path(name: str) -> bool:
             and (len(path.parts) == 2 or path.parts[1] in DOC_SECTIONS)
         )
         or (root == "demos" and path.suffix in DEMO_MEDIA)
+        # The docs scope runs their tests (test.sh docs) and the index render.
+        # Not the TOML beside them: Rust tests and gen_docs read it.
+        or (path.parent == PurePosixPath("scripts/docs") and path.suffix == ".py")
     )
 
 

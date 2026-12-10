@@ -1,7 +1,7 @@
 # Export data
 
-<kbd>e</kbd> writes the view to a file: every row and column as queried,
-filtered and sorted.
+Press <kbd>e</kbd> to export the current view. The file contains its rows and
+columns with the query, filters and sort applied.
 
 ## Export a CSV
 

@@ -1,7 +1,7 @@
 # Install datui
 
-datui runs on Linux, macOS and Windows. Pick one method, check it with
-`datui --version`, then go on to the [quick start](quick-start.md).
+Choose an install method for Linux, macOS or Windows. Run `datui --version`
+to check the installation, then try the [quick start](quick-start.md).
 
 | System | Needs |
 |---|---|

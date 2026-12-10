@@ -1,15 +1,14 @@
 # Find in the table
 
-<kbd>/</kbd> (or <kbd>f</kbd>) finds a cell that matches text, a regex or
-letters in order, and moves the cursor to it without changing the rows.
-<kbd>Ctrl</kbd>+<kbd>G</kbd> keeps only the rows that match.
+Press <kbd>/</kbd> or <kbd>f</kbd> to find text, a regex or letters in order.
+As you type, datui highlights matches in the loaded rows without reading more
+data. The prompt shows how many are visible (`3 on screen`).
 
-Type what to find. As you type, matching cells in the rows already loaded
-light up, and the prompt says how many are on screen (`3 on screen`); this
-reads no more data. Press <kbd>Enter</kbd> and the cursor, row and column, goes
-to the first matching cell at or after its row. The cell stays highlighted
-until the cursor leaves it. Find reads the view as it stands (query, filters,
-sort, the columns shown) and never changes it.
+Press <kbd>Enter</kbd> to move to the first matching cell at or after the
+current row. It stays highlighted until you move away. Find searches the
+visible columns with the current query, filters and sort in effect. Moving
+between matches leaves the rows alone. To filter the table to matching rows,
+press <kbd>Ctrl</kbd>+<kbd>G</kbd>.
 
 | Key | Action |
 |---|---|

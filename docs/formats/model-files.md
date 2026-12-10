@@ -1,7 +1,7 @@
 # Model files
 
-A SafeTensors or GGUF file opens as a table of its tensors, one row each. The
-table comes from the file's header; the weights are never read.
+Open a SafeTensors or GGUF file to see one row per tensor. datui reads only
+the header, so it can show the tensor list without loading the weights.
 
 **`make_tiny_safetensors.py`**
 

@@ -1,7 +1,7 @@
 # Format specs
 
-A format spec is a TOML file that describes a binary format, or a family of
-delimited text files, so datui opens it as a table.
+Describe the layout of a binary file or a family of delimited text files in
+a TOML format spec. datui uses the spec to open matching files as tables.
 
 **`l2feed.toml`**
 

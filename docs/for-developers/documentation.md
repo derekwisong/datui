@@ -1,7 +1,7 @@
 # Build documentation
 
-The book is mdBook, built from `docs/`. Parts of it are generated from the
-code, and every code block in it is checked.
+mdBook builds this book from `docs/`. Some pages and tables come from the
+code. The documentation checks cover every code block.
 
 ```bash,repo
 python3 scripts/docs/build_single_version_docs.py preview

@@ -1,8 +1,8 @@
 # Home screen
 
-`datui` with no path opens the home screen, where you find and open a dataset:
-recent files, directories, cloud storage, your catalog and a catalog of public
-data.
+Run `datui` without a path to open the home screen. From there you can open
+recent files, browse directories and cloud storage, or choose a dataset
+from your catalog or **Example datasets**.
 
 ```bash
 datui

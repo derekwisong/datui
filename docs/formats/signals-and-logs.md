@@ -377,7 +377,10 @@ datui --definition mavlink=<DIALECT> <LOG>.tlog
 datui formats check mavlink.tlog <LOG>.tlog
 ```
 
-MAVLink `.tlog` support ships as a bundled [format spec](format-specs.md) (`mavlink.tlog`). Opening a `.tlog` file validates records with CRC-16/MCRF4XX, recovers across damaged stretches, and opens the `Messages` timeline directly. Press <kbd>T</kbd> or pass `--table` to switch to a typed table for any validated message type.
+Open a MAVLink `.tlog` file to see the `Messages` timeline. The bundled
+[format spec](format-specs.md) (`mavlink.tlog`) checks records with
+CRC-16/MCRF4XX and resumes reading after damaged stretches. Press <kbd>T</kbd>
+or pass `--table` to open a typed table for any validated message type.
 
 | MAVLink (`.tlog`) | |
 |---|---|

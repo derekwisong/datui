@@ -1,8 +1,8 @@
 # Add a format
 
-A format has two parts: a descriptor in `datui-cli`, with the facts about it
-that need no file, and a reader in `datui-lib`, with the code that reads it.
-Both are matched exhaustively, so a format missing either part does not compile.
+Add a descriptor to `datui-cli` for properties you can describe without opening
+a file. Add the reader to `datui-lib`. The compiler checks that both handle
+the new format.
 
 | Step | Where |
 |---|---|

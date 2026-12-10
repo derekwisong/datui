@@ -1,8 +1,8 @@
 # Make a chart
 
-<kbd>c</kbd> charts the rows left after the query and filters. It starts
-with a chart that suits the column under the column cursor. <kbd>Esc</kbd>
-returns to the table.
+Press <kbd>c</kbd> to chart the rows that match your query and filters.
+The selected column determines the initial chart type. Press <kbd>Esc</kbd>
+to return to the table.
 
 | Cursor column | Chart `c` opens |
 |---|---|
@@ -384,9 +384,9 @@ Things to keep in mind:
 | A sample's line is a sample's | A sampled chart fits the sample; **Every row** fits them all |
 | **robust** and **local** are slow on big charts | They take seconds on millions of points, and **local** holds about three copies of the points while it runs; the chart stays usable meanwhile |
 
-Trend is on Scatter only, and is off under **Cumulative** (each point holds the
-ones before it, so the points are not independent). With several Y columns,
-**over** reads `each Y column` and each is fitted on its own.
+Trend lines are available on Scatter charts. Turning on **Cumulative** disables
+them because each point includes the previous points. With several Y columns,
+**over** reads `each Y column` and datui fits each one separately.
 
 #### Example: air time per mile
 
@@ -398,14 +398,14 @@ and under the plot:
 
 `+0.126 per unit of distance · strong, R² 0.98 · typically ±12.8 off the line`
 
-Each mile adds 0.126 minutes in the air, about 476 miles an hour, and a flight
-is usually within 13 minutes of the line. Press <kbd>x</kbd> and <kbd>End</kbd>:
-the longest flight, 4,983 miles, reads `air_time: 659 · fit 646.9`, with
-`fit: y = 0.126x + 18.5`: 18.5 minutes of climbing and descending that no
-distance covers. Step to **power**: `1% more distance, about 0.82% more
+The fitted line adds 0.126 minutes per mile, about 476 miles per hour.
+The residual standard deviation is 12.8 minutes. Press <kbd>x</kbd> and
+<kbd>End</kbd> to inspect the longest flight (4,983 miles). Its label reads
+`air_time: 659 · fit 646.9`. The equation, `fit: y = 0.126x + 18.5`,
+has an intercept of 18.5 minutes. Switch to **power** to see `1% more distance, about 0.82% more
 air_time`, so a flight twice as long takes about 1.77 times as long in the air
-(2^0.822); long flights cruise faster. Turn on **Log scale** Y and X: the power
-curve is a straight line.
+(2^0.822) in this model. Turn on **Log scale** for both axes to see the
+power curve as a straight line.
 
 ## Axes, grid and legend
 

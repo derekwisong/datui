@@ -1,7 +1,6 @@
 # The mouse
 
-The mouse is a shortcut for the keys. Each click or drag does what a key does,
-so everything works without a mouse.
+Every mouse action also has a keyboard shortcut.
 
 ## At the table
 

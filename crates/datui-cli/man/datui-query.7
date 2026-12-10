@@ -167,20 +167,20 @@ select flight, late: 0 | dep_delay, capped: 120 & arr_delay
 \fB&&\fR and \fB||\fR are errors: write \fB&\fR or \fB|\fR.
 .SH "SELECT CLAUSE"
 .IP \(bu 4
-\fBselect\fR \(em all columns, no expressions
+\fBselect\fR returns all columns.
 .IP \(bu 4
-\fBselect a, b, c\fR \(em those columns or expressions, in order, separated by \fB,\fR
+\fBselect a, b, c\fR returns the listed columns or expressions in order. Separate them with \fB,\fR.
 .IP \(bu 4
-\fBselect a, b: x + y, c\fR \(em columns and aliased expressions
+\fBselect a, b: x + y, c\fR names the result of \fBx + y\fR as \fBb\fR.
 .IP \(bu 4
-\fBselect distinct carrier, origin\fR \(em only the distinct rows of the result; \fBselect distinct\fR alone drops duplicate rows. A column named \fBdistinct\fR is \fBcol["distinct"]\fR, or plain \fBdistinct\fR before \fB,\fR \fB:\fR \fB.\fR or an operator
+\fBselect distinct carrier, origin\fR returns each carrier and origin pair once. \fBselect distinct\fR alone drops duplicate rows. A column named \fBdistinct\fR is \fBcol["distinct"]\fR, or plain \fBdistinct\fR before \fB,\fR \fB:\fR \fB.\fR or an operator
 .SH "BY CLAUSE (GROUPING AND AGGREGATION)"
 .IP \(bu 4
-\fBby origin, dest\fR \(em group by those columns; the other columns become list columns, and \fBEnter\fR on a row drills down
+\fBby origin, dest\fR groups rows by origin and destination. The other columns become list columns. Press \fBEnter\fR on a group to see its rows.
 .IP \(bu 4
-\fBby carrier, long: distance > 1000\fR \(em group by a column and a computed expression
+\fBby carrier, long: distance > 1000\fR groups by carrier and by whether the distance exceeds 1000.
 .IP \(bu 4
-\fBselect avg dep_delay, min dep_delay by carrier\fR \(em aggregations per group; \fBEnter\fR on a row drills down to the rows behind it
+\fBselect avg dep_delay, min dep_delay by carrier\fR gives the average and minimum departure delay for each carrier. Press \fBEnter\fR on a carrier to see its rows.
 .PP
 By uses the same comma-separated list and \fBname : expression\fR rules as select. Aggregation functions (\fBavg\fR, \fBmin\fR, \fBmax\fR, \fBcount\fR, \fBsum\fR, \fBstd\fR, \fBmed\fR, \fBnunique\fR, \fBvar\fR, \fBdev\fR) can be written \fBfn[expr]\fR or \fBfn expr\fR; brackets are optional. \fBwavg\fR goes between its operands: \fBw wavg x\fR.
 .PP
@@ -230,7 +230,7 @@ And, or
 \fB&\fR \fBand\fR, \fB|\fR \fBor\fR: and/or on booleans, smaller/larger on numbers; see And, or
 .TP
 Coalesce
-\fB^\fR \(em first non-null, left to right; \fBa^b^c\fR = coalesce(a, b, c), binding right-to-left as \fBa^(b^c)\fR
+\fB^\fR takes the first non-null value from left to right. \fBa^b^c\fR = coalesce(a, b, c), binding right-to-left as \fBa^(b^c)\fR
 .TP
 Numbers
 \fB42\fR, \fB3.14\fR, \fB1e9\fR, \fB2.5e\-3\fR

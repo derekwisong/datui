@@ -948,24 +948,25 @@ or <kbd>Tab</kbd> keeps it. Editing a saved view opens its values unselected.
 
 ## Keys while busy
 
-A spinner in the footer means datui is busy. While it is, at the plain
-table <kbd>q</kbd>, <kbd>Q</kbd>, <kbd>←</kbd> <kbd>→</kbd> (<kbd>h</kbd>
+A spinner in the footer means datui is busy. At the plain table, <kbd>q</kbd>, <kbd>Q</kbd>, <kbd>←</kbd> <kbd>→</kbd> (<kbd>h</kbd>
 <kbd>l</kbd>, <kbd>Shift</kbd> for a page), <kbd>{</kbd> <kbd>}</kbd>,
 <kbd>#</kbd>, <kbd>,</kbd>, <kbd>D</kbd>, the width keys, <kbd>?</kbd> and <kbd>F1</kbd> act
-at once, as do <kbd>↑</kbd> <kbd>↓</kbd> (<kbd>j</kbd> <kbd>k</kbd>) inside
-the rows already read while all that is awaited is more rows; and
+at once. You can also use <kbd>↑</kbd> <kbd>↓</kbd> (<kbd>j</kbd> <kbd>k</kbd>) to move within
+loaded rows if the table is waiting only for more rows.
+
 <kbd>Ctrl</kbd>+<kbd>Q</kbd>, <kbd>Ctrl</kbd>+<kbd>C</kbd> and
-<kbd>Ctrl</kbd>+<kbd>O</kbd> act from anywhere. Other keys are queued and
-replayed in order once the work is done — except a bare <kbd>Esc</kbd>, or
-an <kbd>Enter</kbd> that would drill, which is dropped; an <kbd>Enter</kbd>
-that would inspect the row waits as <kbd>Space</kbd>. At most 32 keys are
-held, and held keys die with the screen they were typed at. At the loading
-screen nothing is held: the allowed keys act, the rest are dropped. While a
+<kbd>Ctrl</kbd>+<kbd>O</kbd> act from anywhere.
+
+datui drops a bare <kbd>Esc</kbd> or an <kbd>Enter</kbd> that
+would drill down. An <kbd>Enter</kbd> that would inspect the row waits as
+<kbd>Space</kbd>. Other keys wait in order until the work finishes. The queue
+holds up to 32 keys and clears when you leave the screen where you typed them.
+The loading screen handles the allowed keys immediately and drops the rest. While a
 view is being applied, <kbd>Esc</kbd> stops it and keeps the table as it was.
 
 ## Mouse
 
-The mouse is a shortcut to the keys: it never does what no key does.
+Every mouse action also has a keyboard shortcut.
 
 | Action | Effect |
 |---|---|

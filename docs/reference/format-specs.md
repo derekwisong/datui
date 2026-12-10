@@ -1,7 +1,8 @@
 # Format spec reference
 
-Every field type and key a [format spec](../formats/format-specs.md) takes.
-Each example below is a whole spec; `datui formats check ./spec.toml` checks one.
+Use this reference for the field types and keys in a
+[format spec](../formats/format-specs.md). Each example is a complete spec.
+Run `datui formats check ./spec.toml` to check yours.
 
 ## Field types
 

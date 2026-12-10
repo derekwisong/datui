@@ -1,8 +1,8 @@
 # Build and publish packages
 
-`scripts/packaging/build_package.py` builds a Debian/Ubuntu `.deb`, a
-Fedora/RHEL `.rpm`, the release tarball, or the tarball and the Arch Linux
-AUR package's `PKGBUILD`, from the repository root:
+Run `scripts/packaging/build_package.py` from the repository root to build a
+Debian/Ubuntu `.deb`, a Fedora/RHEL `.rpm` or the release tarball. For Arch
+Linux it builds the tarball and the AUR package's `PKGBUILD`.
 
 ```bash,repo
 python3 scripts/packaging/build_package.py deb
@@ -183,7 +183,11 @@ the GitHub release.
 
 ### Automated AUR updates
 
-The release workflow calls `publish-packages.yml` to push PKGBUILD and .SRCINFO to the AUR after creating the release. It publishes to the **datui-bin** AUR package (per AUR convention for pre-built binaries). It uses [KSXGitHub/github-actions-deploy-aur](https://github.com/KSXGitHub/github-actions-deploy-aur): the action clones the AUR repo, copies our PKGBUILD and tarball, runs `makepkg --printsrcinfo > .SRCINFO`, then commits and pushes via SSH.
+After creating a release, the workflow calls `publish-packages.yml` to update
+**datui-bin**, the AUR package for prebuilt binaries. The
+[KSXGitHub/github-actions-deploy-aur](https://github.com/KSXGitHub/github-actions-deploy-aur)
+action clones the AUR repo, copies the PKGBUILD and tarball, runs
+`makepkg --printsrcinfo > .SRCINFO`, then commits and pushes over SSH.
 
 **Required repository secrets** (Settings → Secrets and variables → Actions):
 

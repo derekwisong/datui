@@ -1,7 +1,7 @@
 # Databases and arrays
 
-SQLite databases and NumPy arrays are read in place, a page of rows at a time.
-A file that holds several tables lists them like a directory.
+datui reads SQLite databases and NumPy arrays one page of rows at a time.
+Open a file with several tables to browse them like a directory.
 
 ## SQLite
 

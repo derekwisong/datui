@@ -1,8 +1,8 @@
 # Value counts
 
-<kbd>F</kbd> at the table counts how many rows hold each value of the column
-under the column cursor, with a summary of the column above the counts. A number column
-opens as a histogram. <kbd>Esc</kbd> goes back.
+Select a column and press <kbd>F</kbd> to see how often each value occurs.
+A summary appears above the counts. Numeric columns open as histograms.
+Press <kbd>Esc</kbd> to go back.
 
 Choose the column first with <kbd>h</kbd> <kbd>l</kbd>, or jump to it with
 <kbd>g</kbd>. On the counts, <kbd>←</kbd> <kbd>→</kbd> move to the previous or

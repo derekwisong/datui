@@ -1,11 +1,10 @@
 # Check data quality
 
-Data Quality reports missing values, repeated values and changes across files
-or time: <kbd>a</kbd>, **Data Quality**, <kbd>Enter</kbd>.
+Press <kbd>a</kbd>, choose **Data Quality** and press <kbd>Enter</kbd> to check
+for missing values, repeated values and changes across files or over time.
 
-The pane opens on **Setup**, which holds every setting for a run. Press
-<kbd>Enter</kbd> to run as it is, or change settings first. Nothing in Setup
-reads the data; only <kbd>Enter</kbd> does, once.
+The pane opens on **Setup**. Adjust the settings or keep the defaults, then
+press <kbd>Enter</kbd> to run the checks. Changing settings does not read data.
 
 | Section | What you set |
 |---|---|
@@ -245,10 +244,11 @@ Before anything is read, Setup's **Read** section says what <kbd>Enter</kbd> wil
 one sampling pass (which also counts the grain's segments when it streams), a
 count of the grain's column for exact segment totals, rows a run already read,
 or nothing when the report is already on screen or in the session cache.
-After a sampled run, changing roles, text formats, column intent, row chunks,
-or moving to a coarser window of a counted grain reads nothing. After any run,
-changing the comparison or expected windows reads nothing too. A new seed, size or scope reads a
-new sample.
+After a sampled run you can change roles, text formats, column intent or row
+chunks without reading more data. The same applies if you choose a coarser
+window for a grain you already counted. After any run, you can change the
+comparison or expected windows without another read. A new seed, size or
+scope draws a new sample.
 The **Read** heading names the rows runs have kept for reuse, such as
 `100,000 rows kept · 12.4 MiB`; <kbd>d</kbd> releases them, and the next run
 that would have used them reads its sample again.

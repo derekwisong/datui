@@ -7,7 +7,7 @@ datui\-formats \- the formats datui reads, and format specs
 .SH DESCRIPTION
 datui reads 27 formats: Parquet, CSV, TSV, PSV, JSON, NDJSON, Arrow IPC, Avro, ORC, Excel, SafeTensors, GGUF, NMEA, GPX, WAV/AIFF audio, MIDI, SQLite, VCD, FIX, SDF, NumPy, ELF, ULog, DataFlash, candump, plain text, systemd journal, and binary formats you describe in a format spec.
 .PP
-The extension says the format; \fB\-\-format\fR names it when the extension does not, and text piped in is detected by content.
+datui uses the file extension to identify the format. Use \fB\-\-format\fR when the extension is missing or ambiguous. For piped text, datui detects the format by content.
 .PP
 .RS 4
 .EX
@@ -525,7 +525,7 @@ lines
 .PP
 A comma or a tab alone is not a table: a log line with a comma in it stays a line. An unnamed CSV the first lines do not show as one opens with \fB\-\-format csv\fR; the Info panel's notes say so. With \fB\-\-format csv\fR, \fBtsv\fR or \fBpsv\fR and no \fB\-\-compression\fR, compression still comes from the first bytes.
 .SH "FORMAT SPECS"
-A format spec is a TOML file that describes a binary format, or a family of delimited text files, so datui opens it as a table.
+Describe the layout of a binary file or a family of delimited text files in a TOML format spec. datui uses the spec to open matching files as tables.
 .PP
 \fB\fBl2feed.toml\fR\fR
 .PP
@@ -1051,7 +1051,7 @@ A spec's file is read as a lazy scan, or from a decompressed copy when compresse
 .PP
 A file that grows while it is open keeps the rows it had; open it again to read the rest. A file cut short by another program is refused at the next read rather than read past its end.
 .SH "FORMAT SPEC REFERENCE"
-Every field type and key a format spec takes. Each example below is a whole spec; \fBdatui formats check ./spec.toml\fR checks one.
+Use this reference for the field types and keys in a format spec. Each example is a complete spec. Run \fBdatui formats check ./spec.toml\fR to check yours.
 .SS "Field types"
 Type names follow Kaitai Struct <\fIhttps://kaitai.io\fR>. Widths are in bytes.
 .TP

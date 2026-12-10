@@ -1,12 +1,13 @@
 # Query data
 
-<kbd>:</kbd> opens the command line in the footer, where you type a row number
-or a query in SQL or q. The prefix shows what <kbd>Enter</kbd> will do: `row:`
-while the line holds only digits, otherwise `sql:` or `q:`.
-<kbd>Ctrl</kbd>+<kbd>T</kbd> switches between SQL and q, keeping what you typed,
-and the command line opens in that language next time. With a query in effect,
-the line opens on that query's text, in its language, selected: typing replaces
-it, and the arrow keys edit it.
+Press <kbd>:</kbd> to open the command line in the footer. Type a row number
+to jump to it, or a SQL or q query to run it. The prefix is `row:` when you
+type only digits. Otherwise it shows the query language, `sql:` or `q:`.
+
+Press <kbd>Ctrl</kbd>+<kbd>T</kbd> to switch languages and keep what you typed.
+datui remembers the language for next time. If a query is active, the command
+line opens with that query selected in its language. Type to replace it or
+press an arrow key to edit it.
 
 | Prefix | What you type | Example, on NYC flights (2013) |
 |---|---|---|

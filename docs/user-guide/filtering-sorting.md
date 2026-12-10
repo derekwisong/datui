@@ -1,12 +1,12 @@
 # Sort, filter and arrange columns
 
-<kbd>s</kbd> opens the **Sort & Filter** sidebar, where you sort, filter,
-hide, move, freeze and size columns.
+Press <kbd>s</kbd> to open **Sort & Filter**. Use the sidebar to sort and filter
+rows or to hide, move, freeze and resize columns.
 
-It opens on the [sort and the filters](#sort--filter-tab) in effect, one row
-each. The [Columns tab](#columns-tab) beside it lists every column. The tab bar
-is the first row; <kbd>←</kbd> <kbd>→</kbd> there switch tabs. The sidebar uses
-the same keys as every [dialog](../reference/dialogs.md):
+The first tab shows the active [sort and filters](#sort--filter-tab), one per
+row. The [Columns tab](#columns-tab) lists every column. Move to the tab bar
+in the first row and press <kbd>←</kbd> or <kbd>→</kbd> to switch tabs. The
+sidebar uses the same keys as every [dialog](../reference/dialogs.md).
 
 | Key | Does |
 |---|---|
@@ -62,7 +62,7 @@ footer says so.
 | Key | Does |
 |---|---|
 | <kbd>Enter</kbd> | Apply everything staged and close, from any row (in the filter editor, <kbd>Enter</kbd> takes the step) |
-| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> or <kbd>Ctrl</kbd>+<kbd>J</kbd> | Apply from anywhere, including mid-edit — the row in progress is saved. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> needs a terminal that tells it from <kbd>Enter</kbd>; <kbd>Ctrl</kbd>+<kbd>J</kbd> works on every terminal |
+| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> or <kbd>Ctrl</kbd>+<kbd>J</kbd> | Apply from anywhere. If you are editing a row, datui saves it first. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> needs a terminal that tells it from <kbd>Enter</kbd>; <kbd>Ctrl</kbd>+<kbd>J</kbd> works on every terminal |
 | <kbd>Esc</kbd> | Close an open picker or filter editor; otherwise close without changing anything |
 | <kbd>C</kbd> | Clear the current tab's staged state |
 

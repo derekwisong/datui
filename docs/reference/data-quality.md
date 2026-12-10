@@ -1,9 +1,9 @@
 # Data quality metrics
 
-What each Data Quality finding, count and measure means, and what an exported
-report holds. For a walkthrough, see [Check data quality](../user-guide/data-quality.md).
-The sample every run reads is described in [Analysis](../user-guide/analysis-features.md#sampling),
-and the keys in [Keyboard shortcuts](keyboard-shortcuts.md#analysis-data-quality).
+Use this reference to interpret a Data Quality finding or read an exported
+report. [Check data quality](../user-guide/data-quality.md) walks through a run.
+[Analysis](../user-guide/analysis-features.md#sampling) explains sampling, and
+[Keyboard shortcuts](keyboard-shortcuts.md#analysis-data-quality) lists the keys.
 
 ## Findings
 

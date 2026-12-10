@@ -1,7 +1,7 @@
 # Quick start
 
-Open public penguin measurements from the built-in catalog, compare three
-species, chart them, and copy the result. [Install datui](installation.md) first.
+[Install datui](installation.md), then open the penguin measurements from the
+built-in catalog. You'll compare three species, chart the results and copy them.
 
 ## 1. Open the data
 

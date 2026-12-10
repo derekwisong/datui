@@ -40,7 +40,31 @@ env:
 # included, and restoring it took longer than pip downloading the wheels.
 
 jobs:
+  classify:
+    name: Classify changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Choose CI scope
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python3 -m unittest discover -s scripts/dev -p test_ci_scope.py
+          scope=$(python3 scripts/dev/ci_scope.py "$GITHUB_EVENT_NAME" "$BASE_SHA" "$HEAD_SHA")
+          echo "CI scope: $scope"
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: [classify]
+    if: needs.classify.outputs.scope == 'full'
     runs-on: ubuntu-latest
     # Three workspaces' clippy, each with Polars; cold, well past the old 30.
     timeout-minutes: 45
@@ -90,6 +114,8 @@ jobs:
   # job's cache, and run in parallel it adds nothing to the wait. Each feature alone is
   # the Nightly workflow's job.
   no-default-features:
+    needs: [classify]
+    if: needs.classify.outputs.scope == 'full'
     name: No default features
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -110,6 +136,8 @@ jobs:
   # keeps the targets building; the corpus itself replays in the test suite
   # (tests/fuzz_corpus_test.rs), and the Nightly workflow does the fuzzing.
   fuzz:
+    needs: [classify]
+    if: needs.classify.outputs.scope == 'full'
     name: Fuzz targets
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -132,6 +160,8 @@ jobs:
   # std API cannot creep in unnoticed. A check is enough: the pinned toolchain runs
   # clippy and the tests above; this job only proves the tree still compiles at the floor.
   msrv:
+    needs: [classify]
+    if: needs.classify.outputs.scope == 'full'
     name: MSRV
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -169,6 +199,7 @@ jobs:
   # No `needs: [check]`: nothing passes between the two, so waiting on clippy only
   # added its minute to every run.
   linux:
+    needs: [classify]
     runs-on: ubuntu-latest
     # Cold, this builds Polars from scratch: about 20 minutes.
     timeout-minutes: 45
@@ -226,6 +257,7 @@ jobs:
   # `-p datui`, the feature set that ships. Nothing comes over from linux: waiting
   # for its artifact would put this lane back on the critical path.
   python:
+    needs: [classify]
     name: Python
     runs-on: ubuntu-latest
     # Cold, this builds Polars for the CLI and again for the extension.
@@ -253,6 +285,19 @@ jobs:
       # tests. The manpages' sections and completeness are datui-cli's tests.
       - name: Lint the docs
         run: scripts/dev/test.sh docs --require
+
+      - name: Install docs preview tools
+        if: needs.classify.outputs.scope == 'docs'
+        uses: ./.github/actions/install-tools
+        with:
+          tools: mdbook typos
+
+      - name: Check spelling and render the docs and homepage
+        if: needs.classify.outputs.scope == 'docs'
+        run: |
+          typos
+          mdbook build --dest-dir book/dev
+          .venv/bin/python scripts/docs/rebuild_index.py
 
       - name: Build CLI
         run: cargo build -p datui --locked
@@ -287,6 +332,8 @@ jobs:
   # (release versions) and on Nightly; its integration test executables each link
   # Polars, which is most of that job's hour. No `needs`, like linux.
   windows-pr:
+    needs: [classify]
+    if: needs.classify.outputs.scope == 'full'
     name: Windows build and unit tests
     runs-on: windows-latest
     # Cold, the build alone took 24 minutes.
@@ -343,6 +390,8 @@ jobs:
   # build and pass. The full suite stays on the macos job below
   # (release versions) and on Nightly. No `needs`, like linux.
   macos-pr:
+    needs: [classify]
+    if: needs.classify.outputs.scope == 'full'
     name: macOS unit tests
     runs-on: macos-latest
     timeout-minutes: 60
@@ -469,9 +518,8 @@ jobs:
   # One context for the branch ruleset to require. The jobs above cannot be required
   # directly: windows and macos are skipped on a -dev version, and a required check
   # that never reports blocks the pull request forever rather than failing it. This
-  # job always runs, so it always reports. It fails closed: every job must succeed,
-  # except that windows and macos may be skipped when check says the version is a
-  # -dev one. A failure, a cancellation, a timeout or any other skip fails it.
+  # job always runs, so it always reports. It checks the expected results for
+  # the chosen scope and fails on unexpected skips, failures or cancellations.
   #
   # Note this gates the CI workflow only. A job cannot wait on another workflow's
   # jobs, so Security's contexts (cargo-deny, zizmor) are required separately.
@@ -479,7 +527,7 @@ jobs:
     name: CI passed
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [check, no-default-features, fuzz, msrv, linux, python, windows-pr, macos-pr, windows, macos]
+    needs: [classify, check, no-default-features, fuzz, msrv, linux, python, windows-pr, macos-pr, windows, macos]
     if: always()
     steps:
       - name: Check that every job passed or was skipped as intended
@@ -487,18 +535,38 @@ jobs:
         # block is one zizmor flags, and the habit is worth more than the exception.
         env:
           NEEDS: ${{ toJSON(needs) }}
+          SCOPE: ${{ needs.classify.outputs.scope }}
+          DEV_VERSION: ${{ needs.check.outputs.is_dev_version }}
         run: |
           results=$(jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<<"$NEEDS")
-          dev=$(jq -r '.check.outputs.is_dev_version // ""' <<<"$NEEDS")
           echo "$results"
           [ -n "$results" ] || { echo "::error::No job results"; exit 1; }
+          case "$SCOPE" in
+            docs|full) ;;
+            *) echo "::error::Missing or unknown CI scope"; exit 1 ;;
+          esac
           failed=0
           while read -r job result; do
-            case "$job:$result" in
-              *:success) ;;
-              windows:skipped|macos:skipped)
-                [ "$dev" = "true" ] || { echo "::error::$job was skipped, but check did not report a -dev version"; failed=1; } ;;
-              *) echo "::error::$job reported '$result'"; failed=1 ;;
+            expected=success
+            case "$SCOPE:$job" in
+              docs:classify|docs:linux|docs:python) ;;
+              docs:*) expected=skipped ;;
+              full:windows|full:macos)
+                if [ "$DEV_VERSION" = true ]; then expected=skipped; fi ;;
             esac
+            if [ "$result" != "$expected" ]; then
+              echo "::error::$job reported '$result' (expected '$expected' for $SCOPE CI)"
+              failed=1
+            fi
           done <<<"$results"
           exit "$failed"
+
+  # The tag workflow requires this result from a successful main-branch CI run.
+  full-ci-passed:
+    name: Full CI passed
+    needs: [classify, ci-passed]
+    if: needs.classify.outputs.scope == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo 'Full CI passed.'

@@ -12,6 +12,9 @@ DOC_FILES = {
     "README.md",
     "book.toml",
     "crates/datui-cli/README.md",
+    # These manpages are generated in part from mdBook chapters.
+    "crates/datui-cli/man/datui-formats.7",
+    "crates/datui-cli/man/datui-query.7",
     "crates/datui-lib/README.md",
     "docs/night-market.css",
     "python/README.md",

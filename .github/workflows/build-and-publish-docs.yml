@@ -142,9 +142,11 @@ jobs:
         with:
           path: ./book-deploy
 
+  # Pages takes from under a minute to several syncing the ~850 MB site;
+  # deploy-pages itself gives up after 10.
   deploy-pages:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     needs: [build-docs]
     environment:
       name: github-pages

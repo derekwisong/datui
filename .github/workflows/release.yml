@@ -589,7 +589,8 @@ jobs:
 
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The Pages deploy can take most of it (build-and-publish-docs.yml).
+    timeout-minutes: 20
     needs: [linux, linux-arm64, linux-gate, windows, macos, docs, fuzz]
     # Never on a dry run (workflow_dispatch): docs and fuzz are skipped there, so
     # this is too, and the condition says so where someone looks for it.

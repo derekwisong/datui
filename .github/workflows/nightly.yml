@@ -43,11 +43,12 @@ jobs:
           docker-images: true
           swap-storage: true
 
+      # No cargo cache: nobody waits on Nightly, and its release builds' ~1.1 GB
+      # entries pushed the repository past its 10 GB, evicting CI's caches overnight.
       - name: Set up the build
         uses: ./.github/actions/setup
         with:
           apt: pkg-config python3-dev
-          cache-key: nightly
           pip-cache: |
             scripts/requirements.txt
             scripts/requirements-fixtures.txt
@@ -212,10 +213,10 @@ jobs:
         with:
           persist-credentials: false
 
+      # No cargo cache, as on linux.
       - name: Set up the build
         uses: ./.github/actions/setup
         with:
-          cache-key: nightly
           pip-cache: |
             scripts/requirements.txt
             scripts/requirements-fixtures.txt
@@ -291,6 +292,8 @@ jobs:
         uses: ./.github/actions/setup
         with:
           cache-key: tests
+          # Restore what CI saved; a full test build here would evict it.
+          cache-save: never
           venv: scripts/requirements.txt scripts/requirements-wheel-windows.txt
           fixtures: true
 
@@ -342,12 +345,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # rust-cache ignores `key` beside `shared-key`, so the target goes in the
-      # shared key; with `key` the two targets raced for one entry.
+      # No cargo cache, as on linux.
       - name: Set up the build
         uses: ./.github/actions/setup
         with:
-          cache-key: nightly-${{ matrix.target }}
           pip-cache: |
             scripts/requirements.txt
             scripts/requirements-fixtures.txt
@@ -426,6 +427,8 @@ jobs:
         uses: ./.github/actions/setup
         with:
           cache-key: tests
+          # Restore what CI saved; a full test build here would evict it.
+          cache-save: never
           venv: scripts/requirements.txt scripts/requirements-wheel.txt
           fixtures: true
 

@@ -38,6 +38,7 @@ env:
 # crate type it cannot cache, and its entries took budget for a handful of hits.
 # No setup-python pip cache either: it saves whenever its key misses, pull requests
 # included, and restoring it took longer than pip downloading the wheels.
+# The prune-caches job deletes main's entries a lockfile or toolchain change replaced.
 
 jobs:
   classify:
@@ -58,6 +59,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           python3 -m unittest discover -s scripts/dev -p test_ci_scope.py
+          python3 -m unittest discover -s scripts/dev -p test_prune_caches.py
           scope=$(python3 scripts/dev/ci_scope.py "$GITHUB_EVENT_NAME" "$BASE_SHA" "$HEAD_SHA")
           echo "CI scope: $scope"
           echo "scope=$scope" >> "$GITHUB_OUTPUT"
@@ -571,3 +573,38 @@ jobs:
     timeout-minutes: 5
     steps:
       - run: echo 'Full CI passed.'
+
+  # After main's jobs have saved, delete the cargo entries they replaced: a lockfile
+  # or toolchain change saves every job's entry under a new name, and the old ones
+  # would wait out GitHub's 7 days unread, pushing the repository past its 10 GB and
+  # evicting entries still in use. scripts/dev/prune_caches.py chooses; it keeps,
+  # per job and platform, the entry used last.
+  prune-caches:
+    name: Prune replaced caches
+    needs: [ci-passed]
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Delete replaced cargo entries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api --paginate --slurp \
+            "repos/$REPO/actions/caches?ref=refs/heads/main&key=v0-rust-&per_page=100" \
+            > "$RUNNER_TEMP/caches.json"
+          python3 scripts/dev/prune_caches.py < "$RUNNER_TEMP/caches.json" > "$RUNNER_TEMP/doomed"
+          while read -r id; do
+            key=$(jq -r --argjson id "$id" '.[].actions_caches[] | select(.id == $id) | .key' "$RUNNER_TEMP/caches.json")
+            echo "Deleting $key"
+            gh api -X DELETE "repos/$REPO/actions/caches/$id" || echo "::warning::Could not delete $key"
+          done < "$RUNNER_TEMP/doomed"
+          [ -s "$RUNNER_TEMP/doomed" ] || echo "Nothing replaced."

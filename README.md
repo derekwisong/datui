@@ -28,6 +28,8 @@ datui s3://noaa-ghcn-pds/parquet/by_year/YEAR=2024/   # 38 million rows of NOAA 
 
 Press `?` for the keys on any screen. `Esc` backs out; `Ctrl+Q` quits.
 
+[Tell me what you use datui for](https://github.com/derekwisong/datui/discussions/1038).
+
 ## Install
 
 <!-- generated: install -->

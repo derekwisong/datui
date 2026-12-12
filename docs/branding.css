@@ -1,32 +1,27 @@
 @supports (mask-image: none) {
-    :is(.datui-brand, .menu-bar .menu-title) {
+    .menu-bar .menu-title {
         display: flex;
         align-items: center;
+        justify-content: center;
         gap: 7px;
+        color: var(--fg);
         font-size: 0;
     }
 
-    .menu-bar .menu-title {
-        justify-content: center;
-        color: var(--fg);
-        --datui-icon-size: 24px;
-        --datui-wordmark-width: 63px;
-    }
-
-    :is(.datui-brand, .menu-bar .menu-title)::before,
-    :is(.datui-brand, .menu-bar .menu-title)::after {
+    .menu-bar .menu-title::before,
+    .menu-bar .menu-title::after {
         content: "";
         flex: none;
     }
 
-    :is(.datui-brand, .menu-bar .menu-title)::before {
-        width: var(--datui-icon-size, 28px);
-        height: var(--datui-icon-size, 28px);
+    .menu-bar .menu-title::before {
+        width: 24px;
+        height: 24px;
         background: url("../branding/favicon.png") center / contain no-repeat;
     }
 
-    :is(.datui-brand, .menu-bar .menu-title)::after {
-        width: var(--datui-wordmark-width, 74px);
+    .menu-bar .menu-title::after {
+        width: 63px;
         aspect-ratio: 1084 / 412;
         background: currentColor;
         mask: url("../branding/wordmark.png") center / contain no-repeat;

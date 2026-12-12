@@ -11,9 +11,10 @@ src = "docs"
 build-dir = "book"
 
 [output.html]
+theme = "docs/branding"
 default-theme = "navy"
 preferred-dark-theme = "navy"
-additional-css = ["docs/night-market.css"]
+additional-css = ["docs/night-market.css", "docs/branding.css"]
 git-repository-url = "https://github.com/derekwisong/datui"
 edit-url-template = "https://github.com/derekwisong/datui/edit/main/{path}"
 

@@ -10,7 +10,8 @@ point at themselves. The canonical link is the one mdBook's unreleased
 `canonical-site-url` writes (after </title>, chapters only); a page that already
 has one is left alone, so setting that option later changes nothing here.
 Books other than latest/ and the release it copies get a banner linking to the
-current page, and sitemap.xml lists the home page and latest/.
+current page, and sitemap.xml lists the home page and latest/. Cached books
+built before the site branding was added get the current favicon and wordmark.
 
 Runs on the copy CI deploys, never on the cached book/: it edits files in place.
 """
@@ -36,6 +37,8 @@ _ROBOTS = re.compile(r"<meta\b[^>]*\bname=[\"']robots[\"']", re.I)
 _REFRESH = re.compile(r"<meta\b[^>]*\bhttp-equiv=[\"']refresh[\"']", re.I)
 _TITLE_END = re.compile(r"</title>", re.I)
 _MAIN = re.compile(r"<main\b[^>]*>", re.I)
+_FAVICON = re.compile(r"""<link\b[^>]*\brel=["'](?:shortcut )?icon["'][^>]*>[ \t]*\n?""", re.I)
+_BRANDING_CSS = re.compile(r"""\bhref=["'][^"']*(?:docs/branding-[\da-f]+\.css|branding/brand\.css)["']""", re.I)
 
 
 def clean_path(rel: str) -> str:
@@ -56,6 +59,17 @@ def _after_title(text: str, tag: str) -> str:
     if not m:
         return text
     return f"{text[:m.end()]}\n        {tag}{text[m.end():]}"
+
+
+def _brand_page(text: str, assets: Path, page: Path) -> str:
+    if _BRANDING_CSS.search(text):
+        return text
+    href = html.escape(Path(os.path.relpath(assets, page.parent)).as_posix())
+    return _after_title(
+        _FAVICON.sub("", text),
+        f'<link rel="icon" type="image/png" href="{href}/favicon.png">\n'
+        f'        <link rel="stylesheet" href="{href}/brand.css">',
+    )
 
 
 def _banner(text: str, label: str, href: str) -> str:
@@ -83,7 +97,7 @@ def latest_target(site: Path, rel: str) -> Path | None:
     return page
 
 
-def hint_page(site: Path, book: Path, page: Path, banner: str | None) -> bool:
+def hint_page(site: Path, book: Path, page: Path, banner: str | None, branding: Path | None = None) -> bool:
     """Add the hints to one page. True when it is a latest/ chapter for the sitemap."""
     text = page.read_text(encoding="utf-8", errors="replace")
     if MDBOOK_MARK not in text or is_redirect(text):
@@ -91,6 +105,8 @@ def hint_page(site: Path, book: Path, page: Path, banner: str | None) -> bool:
     rel = page.relative_to(book).as_posix()
     in_latest = book == site / LATEST_RELEASE_DIR
     original = text
+    if branding is not None:
+        text = _brand_page(text, branding, page)
 
     if page.name in NOT_CHAPTERS:
         if not _ROBOTS.search(text):
@@ -128,6 +144,8 @@ def apply(site: Path) -> list[str]:
     tags = sort_version_dirs([b for b in books if b.parent == site and _is_release_tag(b.name)])
     newest_tag = tags[0].name if tags else None
     has_latest = (site / LATEST_RELEASE_DIR / "index.html").is_file()
+    assets = site / "branding"
+    branding = assets if (assets / "brand.css").is_file() else None
 
     urls = [SITE_URL]
     for book in books:
@@ -136,7 +154,7 @@ def apply(site: Path) -> list[str]:
         for page in sorted(book.rglob("*.html")):
             if any(page.is_relative_to(other) for other in books if other != book and other.is_relative_to(book)):
                 continue  # A nested branch book is its own.
-            if hint_page(site, book, page, banner):
+            if hint_page(site, book, page, banner, branding):
                 urls.append(f"{SITE_URL}{LATEST_RELEASE_DIR}/{clean_path(page.relative_to(book).as_posix())}")
 
     entries = "".join(f"  <url><loc>{html.escape(u)}</loc></url>\n" for u in urls)

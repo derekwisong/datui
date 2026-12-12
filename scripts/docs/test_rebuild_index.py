@@ -3,6 +3,7 @@ import contextlib
 import io
 import os
 import re
+import shutil
 import tempfile
 import unittest
 from html.parser import HTMLParser
@@ -34,6 +35,9 @@ class LandingPageTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.book = self.root / "book"
         self.book.mkdir()
+        docs = Path(rebuild_index.__file__).resolve().parents[2] / "docs"
+        shutil.copytree(docs / "branding", self.root / "docs" / "branding")
+        shutil.copy2(docs / "branding.css", self.root / "docs" / "branding.css")
 
     def build(self, name, demo=False):
         path = self.book / name
@@ -71,6 +75,11 @@ class LandingPageTests(unittest.TestCase):
         self.assertNotIn("<img", content)
         self.assertNotIn("PLACEHOLDER", content)
         self.assertFalse(any(link.startswith("latest/") for link in page.links))
+        self.assertIn('href="branding/favicon.png"', content)
+        self.assertIn('href="branding/brand.css"', content)
+        self.assertIn('content="https://derekwisong.github.io/datui/branding/social-card.png"', content)
+        for name in ("favicon.png", "wordmark.png", "social-card.png", "brand.css"):
+            self.assertTrue((self.book / "branding" / name).is_file(), name)
 
     def test_tag_without_alias_links_to_the_existing_tag(self):
         self.build("v0.3.2", demo=True)
@@ -91,7 +100,7 @@ class LandingPageTests(unittest.TestCase):
         self.assertNotIn("v0.3.2/", page.links)
         self.assertNotIn(">latest</a>", content)
         self.assertIn('<link rel="canonical" href="https://derekwisong.github.io/datui/">', content)
-        self.assertIn('content="https://derekwisong.github.io/datui/latest/demos/teaser.png"', content)
+        self.assertIn('content="https://derekwisong.github.io/datui/branding/social-card.png"', content)
 
     def test_404_page_maps_each_minor_to_its_newest_book(self):
         for version in ["v0.3.2", "v0.4.9", "v0.4.15", "v0.5.0"]:

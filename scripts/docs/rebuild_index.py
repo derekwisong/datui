@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import re
+import shutil
 from pathlib import Path
 from typing import List, Dict, Optional, Tuple
 from urllib.parse import urlparse
@@ -263,7 +264,9 @@ def main():
         site_url=SITE_URL,
     )
 
-    # Write the output file
+    branding = output_dir / "branding"
+    shutil.copytree(repo_root / "docs" / "branding", branding, dirs_exist_ok=True)
+    shutil.copy2(repo_root / "docs" / "branding.css", branding / "brand.css")
     output_file = output_dir / "index.html"
     output_file.write_text(output_html, encoding="utf-8")
 

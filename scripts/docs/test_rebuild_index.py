@@ -76,7 +76,8 @@ class LandingPageTests(unittest.TestCase):
         self.assertNotIn("PLACEHOLDER", content)
         self.assertFalse(any(link.startswith("latest/") for link in page.links))
         self.assertIn('href="branding/favicon.png"', content)
-        self.assertIn('href="branding/brand.css"', content)
+        self.assertIn('<a class="brand" href="./" aria-label="datui home">datui</a>', content)
+        self.assertNotIn('href="branding/brand.css"', content)
         self.assertIn('content="https://derekwisong.github.io/datui/branding/social-card.png"', content)
         for name in ("favicon.png", "wordmark.png", "social-card.png", "brand.css"):
             self.assertTrue((self.book / "branding" / name).is_file(), name)

@@ -4,18 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="google-site-verification" content="ORfgBFWttg0GAVUwqTIkpVLijJjXPd1FV6WkyQayWuc" />
-  <meta name="description" content="Open Parquet, CSV, Excel, SQLite and other tabular data in your terminal. Browse rows, run SQL queries and chart the results.">
+  <meta name="description" content="Open CSV, Parquet, and many other formats in your terminal. Browse rows, run SQL queries, and chart the results.">
   <meta name="theme-color" content="#1a1b26">
-  <title>datui | Terminal data viewer</title>
+  <title>datui | Terminal data explorer</title>
   <link rel="canonical" href="{{ site_url }}">
   <link rel="sitemap" type="application/xml" href="sitemap.xml">
+  <link rel="icon" type="image/png" href="branding/favicon.png">
+  <link rel="stylesheet" href="branding/brand.css">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="datui">
-  <meta property="og:title" content="datui | Terminal data viewer">
-  <meta property="og:description" content="Open Parquet, CSV, Excel, SQLite and other tabular data in your terminal. Browse rows, run SQL queries and chart the results.">
+  <meta property="og:title" content="datui | Terminal data explorer">
+  <meta property="og:description" content="Open local files or cloud datasets, inspect rows, and save views to revisit later.">
   <meta property="og:url" content="{{ site_url }}">
-  {% if teaser %}<meta property="og:image" content="{{ site_url ~ teaser.poster }}">
-  {% endif %}<script type="application/ld+json">
+  <meta property="og:image" content="{{ site_url }}branding/social-card.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Explore data in your terminal. Amber Datui wordmark beside a Datui table showing flights, airport codes, and a highlighted row.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
   {"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "datui",
    "applicationCategory": "DeveloperApplication", "operatingSystem": "Linux, macOS, Windows",
    "description": "A terminal user interface for exploring and analyzing tabular data files.",
@@ -141,7 +148,7 @@
   <a class="skip" href="#main">Skip to content</a>
   <div class="wrap">
     <header>
-      <a class="brand" href="./" aria-label="datui home">datui</a>
+      <a class="brand datui-brand" href="./" aria-label="datui home">datui</a>
       <nav aria-label="Main navigation">
         <a href="#install">Install</a>
         <a href="{{ docs }}">Docs</a>

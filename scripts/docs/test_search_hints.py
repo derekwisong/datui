@@ -139,6 +139,31 @@ class SearchHintsTests(unittest.TestCase):
         after = {p: p.read_text() for p in self.site.rglob("*") if p.is_file()}
         self.assertEqual(before, after)
 
+    def test_cached_book_uses_site_branding_at_each_depth(self):
+        self.book("latest")
+        self.page("branding/brand.css", "/* brand styles */")
+        old = chapter().replace(
+            "</title>",
+            '</title>\n<link rel="icon" href="../favicon.svg">\n'
+            '<link rel="shortcut icon" href="../favicon.png">',
+        )
+        nested = "latest/user-guide/charting.html"
+        self.page(nested, old)
+        current = "latest/introduction.html"
+        self.page(current, chapter().replace(
+            "</title>", '</title>\n<link rel="stylesheet" href="docs/branding-a1234567.css">',
+        ))
+        search_hints.apply(self.site)
+        self.assertIn('href="../branding/favicon.png"', self.read("latest/index.html"))
+        branded = self.read(nested)
+        self.assertIn('href="../../branding/favicon.png"', branded)
+        self.assertIn('href="../../branding/brand.css"', branded)
+        self.assertNotIn('href="../favicon.svg"', branded)
+        self.assertNotIn('rel="shortcut icon"', branded)
+        self.assertNotIn('href="../branding/brand.css"', self.read(current))
+        search_hints.apply(self.site)
+        self.assertEqual(self.read(nested), branded)
+
     def test_without_latest_no_banner_and_pages_are_noindex(self):
         self.book("dev", ("index.html", "introduction.html"))
         urls = search_hints.apply(self.site)

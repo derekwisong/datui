@@ -4,7 +4,7 @@
 //! outlines (`chart_pdf`). The same figure comes out the same on every machine;
 //! text the bundled font lacks falls back to a system font.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::LazyLock;
 
 use color_eyre::Result;
 use resvg::{tiny_skia, usvg};
@@ -713,29 +713,30 @@ fn with_resolution(mut png: Vec<u8>, dpi: f32) -> Vec<u8> {
 }
 
 /// The fonts an export draws with: the bundled family, then the system's for what it
-/// lacks. Read once.
-fn fonts() -> Arc<usvg::fontdb::Database> {
-    static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
-    FONTS
-        .get_or_init(|| {
-            let mut db = usvg::fontdb::Database::new();
-            db.load_font_data(FONT_REGULAR.to_vec());
-            db.load_font_data(FONT_SEMIBOLD.to_vec());
-            db.load_system_fonts();
-            db.set_sans_serif_family(FONT_FAMILY);
-            Arc::new(db)
-        })
-        .clone()
-}
+/// lacks. Read once, when text first needs a font.
+static FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(|| {
+    usvg::FontdbResolver::new(|| {
+        let mut db = usvg::fontdb::Database::new();
+        db.load_font_data(FONT_REGULAR.to_vec());
+        db.load_font_data(FONT_SEMIBOLD.to_vec());
+        db.load_system_fonts();
+        db.set_sans_serif_family(FONT_FAMILY);
+        db
+    })
+});
 
 /// The SVG read with the bundled fonts.
 fn tree(svg: &str) -> Result<usvg::Tree> {
     let options = usvg::Options {
         font_family: FONT_FAMILY.to_string(),
-        fontdb: fonts(),
         ..Default::default()
     };
-    usvg::Tree::from_str(svg, &options).map_err(|e| color_eyre::eyre::eyre!("chart SVG: {e}"))
+    let resolvers = usvg::Resolvers {
+        font: &*FONTS,
+        ..Default::default()
+    };
+    usvg::Tree::from_str(svg, &options, &resolvers)
+        .map_err(|e| color_eyre::eyre::eyre!("chart SVG: {e}"))
 }
 
 /// Text in SVG.
@@ -2403,7 +2404,8 @@ mod tests {
         assert!(svg.starts_with("<svg"), "{svg}");
         assert!(svg.contains("width=\"6.250in\""), "printed size: {svg}");
         assert!(!svg.contains("<text"), "text set as outlines");
-        usvg::Tree::from_str(&svg, &usvg::Options::default()).expect("valid SVG");
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
+            .expect("valid SVG");
 
         let pdf = render(&figure, &options, ChartExportFormat::Pdf).unwrap();
         assert!(pdf.starts_with(b"%PDF-"));
@@ -2444,7 +2446,8 @@ mod tests {
         let svg =
             String::from_utf8(render(&figure, &with, ChartExportFormat::Svg).unwrap()).unwrap();
         assert!(svg.contains("<metadata>"), "{svg}");
-        usvg::Tree::from_str(&svg, &usvg::Options::default()).expect("valid SVG");
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
+            .expect("valid SVG");
     }
 
     #[test]

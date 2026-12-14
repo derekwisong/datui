@@ -323,7 +323,9 @@ mod tests {
             <rect x="10" y="10" width="50" height="40" fill="#2a78d6" fill-opacity="0.5"/>
             <polyline points="0,0 100,100 200,50" fill="none" stroke="#eb6834" stroke-width="2"/>
         </svg>"##;
-        let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+        let tree =
+            usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default())
+                .unwrap();
         let pdf = write(&tree, (300, 200), 144.0, Some("{}")).unwrap();
         let text = String::from_utf8_lossy(&pdf);
         assert!(pdf.starts_with(b"%PDF-1.4"));

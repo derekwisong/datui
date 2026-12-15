@@ -655,20 +655,27 @@ pub(crate) fn isolate_cache() {
 /// Whether this process is a cargo-built test binary (`target/<profile>/deps/…`, or
 /// `target/<triple>/<profile>/deps/` cross-built); the program itself never is.
 pub(crate) fn running_as_a_cargo_test() -> bool {
-    std::env::current_exe()
-        .is_ok_and(|exe| cargo_test_layout(&exe, std::env::var_os("CARGO_TARGET_DIR").as_deref()))
+    std::env::current_exe().is_ok_and(|exe| {
+        cargo_test_layout(
+            &exe,
+            std::env::var_os("CARGO_TARGET_DIR").as_deref(),
+            std::env::var_os("CARGO_MANIFEST_DIR").is_some(),
+        )
+    })
 }
 
 /// The directory is `deps` under a `target` at most three levels up, or under cargo's
-/// configured target dir, so a program installed in some `deps` is not mistaken.
-fn cargo_test_layout(exe: &Path, target_dir: Option<&std::ffi::OsStr>) -> bool {
+/// configured target dir, so a program installed in some `deps` is not mistaken. Or
+/// it is any `deps` when cargo or nextest ran it (`run_by_cargo`: they set
+/// `CARGO_MANIFEST_DIR`), as for a `build.build-dir` outside `target`.
+fn cargo_test_layout(exe: &Path, target_dir: Option<&std::ffi::OsStr>, run_by_cargo: bool) -> bool {
     let Some(deps) = exe.parent() else {
         return false;
     };
     if deps.file_name().is_none_or(|name| name != "deps") {
         return false;
     }
-    if target_dir.is_some_and(|dir| exe.starts_with(dir)) {
+    if run_by_cargo || target_dir.is_some_and(|dir| exe.starts_with(dir)) {
         return true;
     }
     deps.ancestors()

@@ -471,6 +471,34 @@ fn open_first_rows(path: PathBuf) -> (App, mpsc::Receiver<AppEvent>) {
     (app, rx)
 }
 
+/// [`open_first_rows`], with the lines it opened from in part. Taken when the dataset
+/// is installed: the rest can be indexed, and its answer handled, before the first rows
+/// settle, and that drops the dataset's handle.
+fn open_first_rows_held(
+    path: PathBuf,
+) -> (
+    App,
+    mpsc::Receiver<AppEvent>,
+    std::sync::Arc<datui::formats::lines::Lines>,
+) {
+    let (mut app, rx) = app();
+    let mut held = None;
+    let mut next = Some(AppEvent::Open(vec![path], OpenOptions::default()));
+    while app.data_table_state.is_none() || app.is_busy() {
+        match next.take() {
+            Some(event) => next = app.event(event),
+            None => next = common::next_event(&mut app, &rx),
+        }
+        if held.is_none() {
+            held = app
+                .data_table_state
+                .as_ref()
+                .and_then(|state| state.lines_to_index().cloned());
+        }
+    }
+    (app, rx, held.expect("opened from its first rows"))
+}
+
 /// `:N` past the lines indexed so far waits for them and then goes there, rather than
 /// stopping at the last line on hand.
 #[test]
@@ -630,14 +658,7 @@ fn home_pauses_the_indexing_and_the_app_gone_stops_it() {
     let dir = tempfile::tempdir().unwrap();
     let lines = 1_500_000;
     let log = large_log(dir.path(), lines);
-    let (mut app, rx) = open_first_rows(log.clone());
-    let held = app
-        .data_table_state
-        .as_ref()
-        .unwrap()
-        .lines_to_index()
-        .cloned()
-        .expect("opened from its first rows");
+    let (mut app, rx, held) = open_first_rows_held(log.clone());
     app.enter_home();
     assert_eq!(app.input_mode, InputMode::Home);
     // Back at the table: a frame drawn takes the indexing up again.
@@ -657,14 +678,7 @@ fn home_pauses_the_indexing_and_the_app_gone_stops_it() {
     drop(app);
 
     // The same file again: Windows refuses to rewrite a file while it is mapped.
-    let (mut app, _rx) = open_first_rows(log);
-    let held = app
-        .data_table_state
-        .as_ref()
-        .unwrap()
-        .lines_to_index()
-        .cloned()
-        .unwrap();
+    let (mut app, _rx, held) = open_first_rows_held(log);
     app.enter_home();
     drop(app);
     assert!(!held.indexing(), "nothing waits on a file the app let go");

@@ -665,9 +665,10 @@ pub(crate) fn running_as_a_cargo_test() -> bool {
 }
 
 /// The directory is `deps` under a `target` at most three levels up, or under cargo's
-/// configured target dir, so a program installed in some `deps` is not mistaken. Or
-/// it is any `deps` when cargo or nextest ran it (`run_by_cargo`: they set
-/// `CARGO_MANIFEST_DIR`), as for a `build.build-dir` outside `target`.
+/// configured target dir, so a program installed in some `deps` is not mistaken. Or,
+/// for a `build.build-dir` outside `target`, cargo or nextest ran it (`run_by_cargo`:
+/// they set `CARGO_MANIFEST_DIR`, which children inherit) and it has the hash
+/// suffix cargo gives a test binary, `name-<16 hex digits>`.
 fn cargo_test_layout(exe: &Path, target_dir: Option<&std::ffi::OsStr>, run_by_cargo: bool) -> bool {
     let Some(deps) = exe.parent() else {
         return false;
@@ -675,13 +676,27 @@ fn cargo_test_layout(exe: &Path, target_dir: Option<&std::ffi::OsStr>, run_by_ca
     if deps.file_name().is_none_or(|name| name != "deps") {
         return false;
     }
-    if run_by_cargo || target_dir.is_some_and(|dir| exe.starts_with(dir)) {
+    if run_by_cargo && hashed_artifact(exe) {
+        return true;
+    }
+    if target_dir.is_some_and(|dir| exe.starts_with(dir)) {
         return true;
     }
     deps.ancestors()
         .skip(1)
         .take(3)
         .any(|dir| dir.file_name().is_some_and(|name| name == "target"))
+}
+
+/// Whether the file is named as cargo names what it builds into `deps`: the crate
+/// or target, `-`, then sixteen hex digits.
+fn hashed_artifact(exe: &Path) -> bool {
+    exe.file_stem()
+        .and_then(|stem| stem.to_str())
+        .and_then(|stem| stem.rsplit_once('-'))
+        .is_some_and(|(name, hash)| {
+            !name.is_empty() && hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        })
 }
 
 /// A cloud source's buckets from an earlier run, shown at once while a fresh listing

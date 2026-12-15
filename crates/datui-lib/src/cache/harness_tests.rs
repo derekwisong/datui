@@ -52,9 +52,23 @@ fn only_cargos_layout_is_a_test() {
     ));
     // A `build.build-dir` outside any target directory, as cargo or nextest runs it;
     // run otherwise, the same binary is not taken for a test.
-    let build_dir = Path::new("/mnt/build/0123abcd/debug/deps/datui_lib-1a2b3c");
+    let build_dir = Path::new("/mnt/build/0123abcd/debug/deps/datui_lib-0123456789abcdef");
     assert!(super::cargo_test_layout(build_dir, None, true));
     assert!(!super::cargo_test_layout(build_dir, None, false));
+    let windows = Path::new("/mnt/build/0123abcd/debug/deps/app-0123456789abcdef.exe");
+    assert!(super::cargo_test_layout(windows, None, true));
+    // Under cargo's environment, which a program it starts inherits, a program
+    // installed in some `deps` still is not a test: cargo did not name it.
+    assert!(!super::cargo_test_layout(
+        Path::new("/opt/deps/datui"),
+        None,
+        true
+    ));
+    assert!(!super::cargo_test_layout(
+        Path::new("/home/x/deps/datui-0.4.16"),
+        None,
+        true
+    ));
     // Cargo runs the program itself too; it is not in `deps`.
     assert!(!super::cargo_test_layout(
         Path::new("/home/x/src/datui/target/debug/datui"),

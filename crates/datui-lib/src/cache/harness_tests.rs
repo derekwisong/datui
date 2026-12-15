@@ -27,7 +27,7 @@ fn a_unit_test_needs_no_setup_to_isolate() {
 fn only_cargos_layout_is_a_test() {
     use std::ffi::OsStr;
     use std::path::Path;
-    let layout = |exe: &str| super::cargo_test_layout(Path::new(exe), None);
+    let layout = |exe: &str| super::cargo_test_layout(Path::new(exe), None, false);
     assert!(layout(
         "/home/x/src/datui/target/debug/deps/home_test-1a2b3c"
     ));
@@ -42,10 +42,37 @@ fn only_cargos_layout_is_a_test() {
     assert!(!layout("/home/x/build/datui/debug/deps/home_test-1a2b3c"));
     assert!(super::cargo_test_layout(
         Path::new("/home/x/build/datui/debug/deps/home_test-1a2b3c"),
-        Some(OsStr::new("/home/x/build/datui"))
+        Some(OsStr::new("/home/x/build/datui")),
+        false
     ));
     assert!(!super::cargo_test_layout(
         Path::new("/home/x/build/deps/datui"),
-        Some(OsStr::new("/home/x/other"))
+        Some(OsStr::new("/home/x/other")),
+        false
+    ));
+    // A `build.build-dir` outside any target directory, as cargo or nextest runs it;
+    // run otherwise, the same binary is not taken for a test.
+    let build_dir = Path::new("/mnt/build/0123abcd/debug/deps/datui_lib-0123456789abcdef");
+    assert!(super::cargo_test_layout(build_dir, None, true));
+    assert!(!super::cargo_test_layout(build_dir, None, false));
+    let windows = Path::new("/mnt/build/0123abcd/debug/deps/app-0123456789abcdef.exe");
+    assert!(super::cargo_test_layout(windows, None, true));
+    // Under cargo's environment, which a program it starts inherits, a program
+    // installed in some `deps` still is not a test: cargo did not name it.
+    assert!(!super::cargo_test_layout(
+        Path::new("/opt/deps/datui"),
+        None,
+        true
+    ));
+    assert!(!super::cargo_test_layout(
+        Path::new("/home/x/deps/datui-0.4.16"),
+        None,
+        true
+    ));
+    // Cargo runs the program itself too; it is not in `deps`.
+    assert!(!super::cargo_test_layout(
+        Path::new("/home/x/src/datui/target/debug/datui"),
+        None,
+        true
     ));
 }
